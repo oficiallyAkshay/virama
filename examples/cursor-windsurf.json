@@ -1,0 +1,13 @@
+{
+  "bulk": [
+    "(^|/)node (--[a-z-]+(=\\S+)? )*--test( |$)",
+    "(^|/)node\\S* \\S*\\.test\\.m?[jt]s( |$)",
+    "(^|/)(npm|pnpm|yarn) (ci|install|test|run (test|build|lint))( |$)",
+    "(^|/)(vitest|jest|tsc|eslint|biome)( |$)",
+    "(^|/)(pytest|cargo (test|build))( |$)"
+  ],
+  "neverTouch": [
+    "/(Cursor|Windsurf)\\.app/",
+    "(^|/)(cursor-agent|agent)( |$)"
+  ]
+}

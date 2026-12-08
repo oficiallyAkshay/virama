@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Virama for Mac: design v6</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --ink: #1f1f1f; --ink-2: #5e5a52; --ink-3: #8b857a;
+    --line: rgba(0,0,0,.08);
+    /* the stop sign: only for hot */
+    --stop: #c8322a;
+    /* the shell: three earth tones, used for held runs and small marks only */
+    --amber: #b5762a; --olive: #6d6a2f; --bark: #4b3423;
+    --good: #2f8a56;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ece7dd; }
+  .top { max-width: 1300px; margin: 0 auto; padding: 24px 24px 4px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .top h1 { font-size: 20px; margin: 0; font-weight: 650; flex: 1; }
+  section { max-width: 1300px; margin: 0 auto; padding: 14px 24px 6px; }
+  h2 { font-size: 13px; letter-spacing: .05em;  color: var(--ink-3); margin: 22px 0 8px; font-weight: 600; }
+  h2 b { color: var(--ink); }
+  p.note { font-size: 13.5px; color: var(--ink-2); max-width: 860px; margin: 4px 0 10px; line-height: 1.5; }
+  .seg { display: inline-flex; background: rgba(0,0,0,.06); border-radius: 9px; padding: 2px; gap: 2px; }
+  .seg button { font: inherit; font-size: 13px; border: 0; background: transparent; padding: 6px 11px; border-radius: 7px; cursor: pointer; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+  .desk { position: relative; border-radius: 14px; overflow: hidden;
+    background:
+      radial-gradient(60% 70% at 15% 20%, #ffcf9e 0%, transparent 60%),
+      radial-gradient(50% 60% at 85% 30%, #9bb8ff 0%, transparent 65%),
+      radial-gradient(70% 80% at 60% 100%, #6c4fa8 0%, transparent 70%),
+      linear-gradient(160deg, #f3a77d, #7d6bc4);
+    box-shadow: 0 20px 40px -24px rgba(40,30,20,.5); }
+  body.dark .desk, .desk.night { background: radial-gradient(60% 70% at 20% 20%, #3a3f6e 0%, transparent 60%), linear-gradient(160deg, #1d2140, #3b2752); }
+  .menubar { position: absolute; inset: 0 0 auto 0; height: 28px; display: flex; align-items: center; padding: 0 14px; font-size: 13px; gap: 18px; color: #111; z-index: 5; }
+  .night .menubar { color: #eee; }
+  body.classic .menubar { background: rgba(246,242,236,.7); backdrop-filter: blur(20px); }
+  .menubar .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+  .mbi { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mbi svg { width: 16px; height: 16px; }
+  .mbi.open { background: rgba(0,0,0,.14); }
+  .night .mbi.open { background: rgba(255,255,255,.18); }
+  /* hot: the capsule itself is cut like the stop sign */
+  .mbi.crit { background: #111; color: #fff; padding: 0 9px 0 6px; border-radius: 0;
+    clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px); }
+  .mbi.run { background: rgba(0,0,0,.14); }
+  .mbi.off svg { opacity: .4; }
+  .mbi .cells { display: inline-flex; gap: 1px; margin-left: 1px; }
+
+  .notch { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 34px; background: #000;
+    border-radius: 0 0 16px 16px; z-index: 6; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 10px; white-space: nowrap; }
+  .notch img { width: 26px; height: 26px; }
+  .notch .big { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .notch .what { font-size: 12px; color: #bdbdbd; }
+  .pill { position: absolute; top: 34px; right: 70px; z-index: 6; display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 8px; font-size: 12.5px; }
+  .pill img { width: 24px; height: 24px; }
+  .pill b { font-size: 13.5px; }
+
+  body.glass .surf {
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.22));
+    backdrop-filter: blur(14px) saturate(190%) brightness(1.04);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.85), inset 0 -1px 0 rgba(255,255,255,.25),
+                inset 1px 0 0 rgba(255,255,255,.35), inset -1px 0 0 rgba(255,255,255,.35),
+                0 18px 40px -14px rgba(30,20,60,.45);
+  }
+  body.classic .surf { border-radius: 12px; background: rgba(246,243,238,.93); backdrop-filter: blur(30px);
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.22), 0 12px 30px -10px rgba(30,20,20,.35); }
+  body.glass .inset { background: rgba(255,255,255,.34); border-radius: 14px; }
+  body.classic .inset { background: rgba(0,0,0,.035); border-radius: 8px; }
+  /* dark */
+  .night .surf { background: linear-gradient(180deg, rgba(60,60,70,.62), rgba(40,40,50,.5)) !important; color: #eee;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 40px -14px rgba(0,0,0,.6) !important; }
+  .night .inset { background: rgba(255,255,255,.07) !important; }
+  .night { --ink: #f1f1f1; --ink-2: #b9b5ad; --ink-3: #8c887f; --line: rgba(255,255,255,.1); }
+
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; padding: 40px 16px 16px; justify-content: flex-start; }
+  .row.left { justify-content: flex-start; }
+  .cap-under { font-size: 12.5px; color: var(--ink-2); margin: 8px 2px 0; max-width: 380px; line-height: 1.4; }
+  .col { display: flex; flex-direction: column; }
+  .col .cap-under { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .col .cap-under b { display: block; }
+
+  .panel { position: relative; width: 380px; padding: 14px; font-size: 13px; color: var(--ink); }
+  .settings { position: relative; width: 340px; padding: 14px; font-size: 13px; color: var(--ink); }
+  .settings h3 { font-size: 14px; margin: 2px 0 0 2px; font-weight: 650; }
+
+  .tabs { display: flex; background: rgba(0,0,0,.06); border-radius: 10px; padding: 2px; gap: 2px; margin-bottom: 12px; }
+  .night .tabs { background: rgba(255,255,255,.08); }
+  .tabs span { flex: 1; text-align: center; font-size: 12.5px; padding: 4px 0; border-radius: 8px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .tabs span.on { background: rgba(255,255,255,.85); color: #1f1f1f; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .tabs span small { color: var(--ink-3); font-weight: 400; margin-left: 4px; }
+  .tabs span.on small { color: #8b857a; }
+  .tabs span.alert small { color: var(--ink); font-weight: 700; }
+
+  /* head: a faint shell under the verdict, the one place the pattern shows */
+  .phead { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 4px; }
+  .phead::before { content: ""; position: absolute; inset: -6px -6px -2px 45%; pointer-events: none; opacity: .07;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0 28 8.08v16.17L14 32.33 0 24.25V8.08Z M0 40.4 14 48.5 28 40.4' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E");
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); mask-image: linear-gradient(90deg, transparent, #000 60%); }
+  .night .phead::before { filter: invert(1); opacity: .1; }
+  .phead .v { font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+  .phead .sub { font-size: 12px; color: var(--ink-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .phead .r { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; position: relative; }
+  .badge { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .night .badge { background: rgba(255,255,255,.12); }
+  /* the stop-sign badge: only while hot */
+  .badge.stop { background: var(--stop); color: #fff; border-radius: 0; padding: 3px 10px;
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px); }
+  .badge.watch { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-2); color: var(--ink-2); }
+
+  /* held runs: one shell cell each. Filled = held now, outline = resumed this spell */
+  .cells { display: inline-flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; max-width: 150px; }
+  .cell { width: 11px; height: 12.5px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--amber); }
+  .cell.o2 { background: var(--olive); } .cell.o3 { background: var(--bark); }
+  .cell.out { background: transparent; box-shadow: none; position: relative; }
+  .cell.out::after { content: ""; position: absolute; inset: 0; background: var(--ink-3); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%, 0 25%, 1.6px 26.5%, 1.6px 73.5%, 50% calc(100% - 1.8px), calc(100% - 1.6px) 73.5%, calc(100% - 1.6px) 26.5%, 50% 1.8px, 1.6px 26.5%, 0 25%); }
+  .mbi .cell { width: 7px; height: 8px; background: currentColor; }
+
+  .meter { margin-top: 10px; }
+  .meter .cap { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-2); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .meter .cap b { color: var(--ink); font-weight: 600; }
+  .meter .track { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,.75); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); }
+  .night .meter .track { background: rgba(255,255,255,.14); }
+  body.classic .meter .track { background: #fff; }
+  .meter .used { position: absolute; inset: 0 auto 0 0; background: #3a3a3a; border-radius: 4px; }
+  .night .meter .used { background: #e8e8e8; }
+  .meter .used.stop { background: var(--stop) !important; }
+  /* the mark Virama steps in at: a small stop sign on the track */
+  .meter .oct { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; background: #fff; display: grid; place-items: center;
+    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+  .meter .oct::after { content: ""; width: 15px; height: 15px; background: #111;
+    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+  .meter .oct.hot::after { background: var(--stop); }
+  .night .meter .oct { background: #2c2c34; } .night .meter .oct::after { background: #eee; }
+  .meter .tick { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--ink); opacity: .3; }
+
+  .blk { margin-top: 10px; padding: 8px 10px; }
+  .blk .head { font-size: 11px; color: var(--ink-3);  letter-spacing: .05em; padding: 2px 0 4px; display: flex; gap: 6px; }
+  .blk .head span:last-child { margin-left: auto; text-transform: none; letter-spacing: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .chart svg { width: 100%; height: 108px; display: block; }
+  .say { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+  .say b { color: var(--ink); }
+  .banner { margin-top: 10px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; display: flex; gap: 8px; align-items: flex-start; border-radius: 12px; background: rgba(0,0,0,.07); }
+  .banner .x { margin-left: auto; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+  .banner.err { background: #111; color: #fff; }
+
+  .run { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12.5px; align-items: center; }
+  .run:first-of-type { border-top: 0; }
+  .run.c { grid-template-columns: 11px 1fr auto; }
+  .run .mk { width: 11px; display: flex; justify-content: center; }
+  .run .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .run .nm small { display: block; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run .fig { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .run .fig.q { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+  .run.more .nm { color: var(--ink-2); }
+
+  .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .acts button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; min-height: 32px; border: 0; }
+  body.glass .acts button { border-radius: 16px; background: rgba(20,20,20,.82); color: #fff; }
+  body.classic .acts button { border-radius: 7px; background: #2b2b2b; color: #fff; }
+  .night .acts button { background: rgba(255,255,255,.9) !important; color: #111 !important; }
+  .acts button.sec { background: rgba(0,0,0,.08) !important; color: var(--ink) !important; }
+  .acts button[disabled] { opacity: .45; }
+  .acts button.busy { opacity: .7; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+  .foot .r { margin-left: auto; color: var(--ink-3); }
+  .foot button { font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 10px; padding: 3px 10px; background: rgba(0,0,0,.08); color: var(--ink); }
+
+  .set .r { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .set .r:first-of-type { border-top: 0; }
+  .set .r > span:first-child { flex: 1; }
+  .set .r small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .set .head { font-size: 11px; color: var(--ink-3);  letter-spacing: .05em; padding: 2px 0; }
+  .sw { width: 30px; height: 18px; border-radius: 9px; background: rgba(0,0,0,.18); position: relative; flex: none; }
+  .sw.on { background: #34c759; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .sw.on::after { left: 14px; }
+  .thr { display: grid; grid-template-columns: 1fr 120px 52px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .thr:first-of-type { border-top: 0; }
+  .thr input { width: 100%; accent-color: #2b2b2b; }
+  .thr .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .mini-seg { display: inline-flex; background: rgba(0,0,0,.06); border-radius: 7px; padding: 1px; }
+  .mini-seg span { font-size: 11.5px; padding: 2px 7px; border-radius: 6px; color: var(--ink-2); }
+  .mini-seg span.on { background: #fff; color: #1f1f1f; font-weight: 600; box-shadow: 0 1px 1px rgba(0,0,0,.1); }
+  .link { font-size: 12.5px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+
+  /* onboarding window */
+  .win { width: 600px; color: var(--ink); overflow: hidden; }
+  body.glass .win.surf { border-radius: 26px; }
+  .win .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 14px; }
+  .win .bar i { width: 12px; height: 12px; border-radius: 6px; background: rgba(0,0,0,.15); display: block; }
+  .win .bar i:first-child { background: #ff5f57; } .win .bar i:nth-child(2) { background: #febc2e; } .win .bar i:nth-child(3) { background: #28c840; }
+  .win .body { display: grid; grid-template-columns: 190px 1fr; gap: 22px; padding: 6px 26px 22px; min-height: 0; }
+  .win .art { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 10px; }
+  .win .art img { width: 150px; height: 150px; filter: drop-shadow(0 10px 16px rgba(60,30,10,.35)); }
+  .win .steps { display: flex; gap: 5px; }
+  .win .steps .cell { width: 10px; height: 11.5px; background: rgba(0,0,0,.14); }
+  .win .steps .cell.done { background: var(--olive); } .win .steps .cell.now { background: var(--amber); }
+  .win h3 { font-size: 21px; margin: 12px 0 6px; letter-spacing: -.01em; }
+  .win p { font-size: 13px; color: var(--ink-2); line-height: 1.5; margin: 0 0 10px; }
+  .win .ctl { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .win .ctl button { font: inherit; font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 18px; border: 0; border-radius: 16px; background: rgba(20,20,20,.85); color: #fff; }
+  .win .ctl button.sec { background: rgba(0,0,0,.08); color: var(--ink); }
+  .win .ctl .l { margin-right: auto; font-size: 12.5px; color: var(--ink-3); align-self: center; }
+  .chk { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .chk:first-child { border-top: 0; }
+  .chk small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .chk .ok { width: 16px; height: 16px; border-radius: 8px; background: var(--good); color: #fff; font-size: 10px; display: grid; place-items: center; font-weight: 700; }
+  .chk .no { width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+  .chk .spin { width: 14px; height: 14px; border-radius: 7px; border: 2px solid rgba(0,0,0,.15); border-top-color: var(--ink); }
+  .chk button { font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 10px; padding: 3px 10px; background: rgba(0,0,0,.08); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; }
+  .chips span { font-size: 11.5px; padding: 2px 8px; border-radius: 8px; background: rgba(0,0,0,.06); font-family: ui-monospace, Menlo, monospace; }
+  .lbl { font-size: 11px; color: var(--ink-3);  letter-spacing: .05em; margin-top: 8px; }
+  .wide-seg { display: flex; background: rgba(0,0,0,.06); border-radius: 9px; padding: 2px; margin: 4px 0 10px; }
+  .wide-seg span { flex: 1; text-align: center; font-size: 12.5px; padding: 5px 0; border-radius: 7px; color: var(--ink-2); }
+  .wide-seg span.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .arrow { position: absolute; top: 34px; right: 108px; z-index: 7; color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.4); text-align: right; }
+
+  .icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .ic { border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.1); }
+  .ic .strip { height: 44px; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; gap: 12px; font-size: 12.5px; background: linear-gradient(90deg, #f6c79b, #b6a3e6); color: #111; }
+  .ic .cap { padding: 10px 12px; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
+  .ic .cap b { color: var(--ink); display: block; margin-bottom: 2px; }
+
+  table.plan { border-collapse: collapse; font-size: 13px; width: 100%; background: #fff; border-radius: 10px; overflow: hidden; }
+  table.plan td, table.plan th { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; line-height: 1.45; }
+  table.plan th { font-size: 12px; color: var(--ink-3); font-weight: 600; border-top: 0; }
+  .lang { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .lang > div { background: #fff; border-radius: 12px; padding: 14px; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; box-shadow: 0 0 0 .5px rgba(0,0,0,.08); }
+  .lang .sw-demo { height: 40px; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--ink); }
+  .lang b { display: block; color: var(--ink); margin-bottom: 2px; }
+  .mock { font-size: 10.5px; color: #8a5a00; background: #fff4d6; border-radius: 6px; padding: 1px 6px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  footer { max-width: 1300px; margin: 0 auto; padding: 14px 24px 40px; font-size: 12px; color: var(--ink-3); }
+
+  /* v3: sentence case everywhere; small heads are muted, not capitals */
+  .win .body { grid-template-columns: 220px 1fr; }
+  .win .art { align-items: stretch; gap: 10px; padding-top: 4px; }
+  .win .art .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+  .win .art .brand img { width: 30px; height: 30px; filter: none; }
+  .win .art .viz { flex: 1; border-radius: 16px; background: rgba(255,255,255,.4); padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--ink-2); min-height: 200px; }
+  body.classic .win .art .viz { background: rgba(0,0,0,.04); }
+  .win .art .viz svg { width: 100%; display: block; }
+  .win .art .viz .k { display: flex; align-items: center; gap: 6px; }
+  .win .art .viz .k i { width: 14px; height: 2px; background: #3a3a3a; display: inline-block; }
+  .win .art .viz .k i.dash { background: repeating-linear-gradient(90deg, #8b857a 0 3px, transparent 3px 6px); }
+  .win .art .steps { justify-content: center; }
+  .pair-marks { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 0 2px; }
+  .pair-marks img { width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(60,30,10,.3)); }
+  .pair-marks span { font-size: 18px; color: var(--ink-3); font-weight: 600; }
+  .mini-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 26px; padding: 0 8px; border-radius: 8px; background: rgba(255,255,255,.65); font-size: 11.5px; color: #111; }
+  .helpers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+  .helper { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 12px; background: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); font-size: 13px; font-weight: 600; }
+  .helper img, .helper .lt { width: 22px; height: 22px; flex: none; }
+  .helper .lt { border-radius: 6px; background: #1f1f1f; color: #fff; font-size: 12px; display: grid; place-items: center; font-weight: 700; }
+  .helper small { display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; }
+  .helper .tick { margin-left: auto; width: 18px; height: 18px; border-radius: 9px; box-shadow: inset 0 0 0 1.5px var(--ink-3); flex: none; }
+  .helper.on { box-shadow: inset 0 0 0 1.5px #1f1f1f; background: rgba(255,255,255,.85); }
+  .helper.on .tick { background: #1f1f1f; box-shadow: none; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .helper.on .tick::after { content: "✓"; }
+  .rec { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 8px; background: rgba(47,138,86,.14); color: #23683f; margin-left: 6px; vertical-align: 2px; }
+  .bul { margin: 6px 0 4px; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+  .bul li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; margin: 5px 0; }
+  .bul li::before { content: ""; width: 9px; height: 10.5px; margin-top: 4px; background: var(--olive); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+  .bul b { color: var(--ink); font-weight: 600; }
+  .fine { font-size: 12px; color: var(--ink-3); line-height: 1.45; margin-top: 8px; }
+  .win .art .viz img { width: 18px; height: 18px; filter: none; }
+  .win .art .viz .pair-marks img { width: 64px; height: 64px; filter: drop-shadow(0 6px 10px rgba(60,30,10,.3)); }
+  .win .art .viz .mbi svg { width: 16px; height: 16px; }
+  .mini-bar, .win .ctl .l, .win .ctl button { white-space: nowrap; }
+
+  /* ---------- v4 setup: the stage tells the story, one line of text ---------- */
+  .ob { width: 600px; color: var(--ink); overflow: hidden; }
+  body.glass .ob.surf { border-radius: 26px; }
+  .ob .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 14px; }
+  .ob .bar i { width: 12px; height: 12px; border-radius: 6px; display: block; }
+  .ob .bar i:nth-child(1) { background: #ff5f57; } .ob .bar i:nth-child(2) { background: #febc2e; } .ob .bar i:nth-child(3) { background: #28c840; }
+  .ob .stage { margin: 0 20px; height: 210px; border-radius: 18px; background: rgba(255,255,255,.42); position: relative; overflow: hidden; }
+  body.classic .ob .stage { background: rgba(0,0,0,.04); }
+  .ob .stage::before { content: ""; position: absolute; inset: 0; opacity: .05; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0 28 8.08v16.17L14 32.33 0 24.25V8.08Z M0 40.4 14 48.5 28 40.4' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E"); }
+  .ob .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ob .txt { padding: 18px 26px 0; text-align: center; }
+  .ob h3 { font-size: 22px; margin: 0; letter-spacing: -.015em; }
+  .ob .one { font-size: 14px; color: var(--ink-2); margin: 6px 0 0; }
+  .ob .ctl { display: flex; align-items: center; gap: 8px; padding: 16px 20px 18px; }
+  .ob .ctl .dots { display: flex; gap: 5px; margin-right: auto; }
+  .ob .ctl .dots .cell { width: 10px; height: 11.5px; background: rgba(0,0,0,.14); }
+  .ob .ctl .dots .cell.done { background: var(--olive); } .ob .ctl .dots .cell.now { background: var(--amber); }
+  .ob .ctl button { font: inherit; font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 18px; border: 0; border-radius: 16px; background: rgba(20,20,20,.86); color: #fff; white-space: nowrap; }
+  .ob .ctl button.sec { background: rgba(0,0,0,.08); color: var(--ink); }
+  .ob .mid { display: flex; justify-content: center; gap: 8px; padding-top: 14px; }
+  .ob .chip { display: flex; align-items: center; gap: 7px; padding: 7px 12px 7px 9px; border-radius: 12px; background: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(0,0,0,.07); font-size: 13px; font-weight: 600; }
+  .ob .chip img, .ob .chip .lt { width: 18px; height: 18px; }
+  .ob .chip .lt { border-radius: 5px; background: #1f1f1f; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .ob .chip.on { background: rgba(255,255,255,.9); box-shadow: inset 0 0 0 1.5px #1f1f1f; }
+  .ob .chip.off { opacity: .55; }
+  .ob .chip .tk { width: 15px; height: 15px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+  .ob .chip.on .tk { background: #1f1f1f; box-shadow: none; color: #fff; font-size: 9.5px; display: grid; place-items: center; }
+  .ob .chip.on .tk::after { content: "✓"; }
+  .ob .sw-line { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; padding-top: 14px; }
+  .ob .rec { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 8px; background: rgba(47,138,86,.15); color: #23683f; margin-top: 10px; }
+  .frames { display: flex; gap: 10px; margin-top: 10px; }
+  .frames .fr { width: 190px; height: 72px; border-radius: 10px; background: rgba(255,255,255,.55); position: relative; overflow: hidden; }
+  .frames .fr svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .ob .stage svg * { will-change: transform, opacity; }
+</style>
+
+</head>
+<body class="glass">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="vglyph" viewBox="0 0 16 16">
+      <path fill-rule="evenodd" fill="currentColor" d="M5.2 1h5.6L15 5.2v5.6L10.8 15H5.2L1 10.8V5.2Z M8 4.6l2.9 1.7v3.4L8 11.4 5.1 9.7V6.3Z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="top">
+  <h1>Virama for Mac · design v6</h1>
+  <div class="seg" role="group" aria-label="macOS look">
+    <button data-look="glass" aria-pressed="true">macOS 26: Liquid Glass</button>
+    <button data-look="classic" aria-pressed="false">macOS 14–15</button>
+  </div>
+</div>
+
+  <p class="note">v6: the setup scenes are rebuilt from three parts (runs, the octagon, one meter), each page shows one change, and motion follows one curve family. The setup is a short animated story. Each page shows the idea in motion and says one line. The small frames under each window are stills of the same animation; open the HTML file to see it move.</p>
+
+  <h2>A · First run: setup</h2>
+  <div class="desk"><div class="row left" id="onb1"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row left" id="onb2"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row left" id="onb3"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row left" id="onb3b"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row left" id="onb4"></div></div>
+</section>
+
+<section>
+<section>
+  <h2>B · The visual language: five marks, each tied to a fact</h2>
+  <div class="lang">
+    <div><div class="sw-demo"><svg width="22" height="22"><use href="#vglyph"/></svg></div><b>The glyph</b>The logo's stop sign with the shell's centre cell cut out. Menu bar and windows only.</div>
+    <div><div class="sw-demo"><span class="badge stop">Hot</span><span class="mbi crit" style="color:#fff"><svg style="color:#fff"><use href="#vglyph"/></svg>CPU 100%</span></div><b>The stop sign</b>Eight-sided, and the only red. Shown only while hot.</div>
+    <div><div class="sw-demo"><span class="cells" style="justify-content:flex-start"><i class="cell"></i><i class="cell o2"></i><i class="cell o3"></i><i class="cell"></i><i class="cell out"></i><i class="cell out"></i></span></div><b>Shell cells</b>One cell per run. Filled: held now. Outline: resumed.</div>
+    <div><div class="sw-demo" style="width:100%"><div class="meter" style="flex:1;margin:0"><div class="track"><div class="used" style="width:55%"></div><div class="tick" style="left:70%"></div><div class="oct" style="left:90%"></div></div></div></div><b>The step-in mark</b>A small stop sign on the CPU bar where Virama steps in.</div>
+    <div><div class="sw-demo" style="position:relative;height:40px;width:100%"><div class="phead" style="position:absolute;inset:0"><span></span></div><span style="position:relative;font-weight:700">Cool</span></div><b>Shell texture</b>Faint, behind the panel's verdict only.</div>
+  </div>
+
+  <h2>C · Menu bar icon: one icon for Virama and Trash Panda</h2>
+  <div class="icons" id="icons"></div>
+</section>
+
+<section>
+  <h2>D · Load tab: every state</h2>
+  <div class="desk"><div class="row" id="load1"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row" id="load2"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row" id="load3"></div></div>
+</section>
+
+<section>
+  <h2>E · Load tab with its settings, hot on memory</h2>
+  <div class="desk">
+    <div class="notch"><img src="logo.png" alt=""><span class="big">Hot</span><span class="what">Memory · ended 3 leftover test runs</span></div>
+    <div class="menubar"><b>●</b><span>Finder</span><span>File</span><span>Edit</span>
+      <div class="right"><span class="mbi crit"><svg><use href="#vglyph"/></svg>Memory</span><span>Sun 6:31 PM</span></div></div>
+    <div class="row" id="memset"></div>
+  </div>
+</section>
+
+<section>
+  <h2>F · Disk tab (Trash Panda): every state</h2>
+  <div class="desk"><div class="row" id="disk1"></div></div>
+  <div class="desk" style="margin-top:14px"><div class="row" id="disk2"></div></div>
+</section>
+
+<section>
+  <h2>G · Notices: notch island, and the pill on a Mac with no notch</h2>
+  <div class="desk" style="min-height:96px">
+    <div class="notch"><img src="logo.png" alt=""><span class="big">Hot</span><span class="what">CPU 100% · pausing test runs</span></div>
+    <div class="menubar"><b>●</b><span>Finder</span><span>File</span><span>Edit</span><div class="right"><span class="mbi crit"><svg><use href="#vglyph"/></svg>CPU 100%</span><span>Sun 6:05 PM</span></div></div>
+  </div>
+  <div class="desk" style="min-height:96px;margin-top:12px">
+    <div class="notch"><img src="logo.png" alt=""><span class="big">Cool again</span><span class="what">Held 3 runs for 6 min · all resumed</span></div>
+    <div class="menubar"><b>●</b><span>Finder</span><span>File</span><span>Edit</span><div class="right"><span class="mbi"><svg><use href="#vglyph"/></svg></span><span>Sun 6:14 PM</span></div></div>
+  </div>
+  <div class="desk" style="min-height:96px;margin-top:12px">
+    <div class="notch"><img src="logo.png" alt=""><span class="big">Cool again</span><span class="what">2 runs lost: their session ended while paused</span></div>
+    <div class="menubar"><b>●</b><span>Finder</span><span>File</span><span>Edit</span><div class="right"><span class="mbi"><svg><use href="#vglyph"/></svg></span><span>Sun 6:14 PM</span></div></div>
+  </div>
+  <div class="desk" style="min-height:110px;margin-top:12px">
+    <div class="menubar" style="background:rgba(246,242,236,.7)"><b>●</b><span>Finder</span><span>File</span><span>Edit</span><div class="right"><span class="mbi crit"><svg><use href="#vglyph"/></svg>CPU 97%</span><span>Sun 6:05 PM</span></div></div>
+    <div class="pill surf"><img src="logo.png" alt=""><b>Hot</b><span style="color:var(--ink-2)">CPU 97% · pausing test runs</span></div>
+  </div>
+  <p class="note" style="margin-top:10px">One notice when Virama first steps in, one when the Mac is cool again, and one if a held run was lost. Steps in between change only the icon. Each notice stays 4 seconds; Reduce Motion fades it.</p>
+</section>
+
+<section>
+  <h2>H · Dark mode</h2>
+  <div class="desk night">
+    <div class="menubar"><b>●</b><span>Finder</span><span>File</span><span>Edit</span>
+      <div class="right"><span class="mbi open" style="color:#eee"><svg><use href="#vglyph"/></svg><span class="cells"><i class="cell"></i><i class="cell"></i></span></span><span>Sun 9:40 PM</span></div></div>
+    <div class="row" id="dark"></div>
+  </div>
+</section>
+
+<section>
+  <h2>For you to decide</h2>
+  <table class="plan">
+    <tr><th>Question</th><th>My default if you say nothing</th></tr>
+    <tr><td>In the app, write the name as "Trash Panda" (its app name), so a line can start with a capital?</td><td>Yes. The command stays trash-panda.</td></tr>
+    <tr><td>The helpers page picks what Virama may pause. "Choose exactly" opens the full lists for people who want them.</td><td>Yes.</td></tr>
+    <tr><td>Name held runs by folder and command ("Virama · npm test")? Needs an engine change.</td><td>Yes, in the same pull request, with tests.</td></tr>
+  </table>
+</section>
+
+<footer>Lower-case text came from two places: my mockup copy, which followed trash-panda's approved prototype, and that prototype's own labels ("low", "critical", "nothing to clear"). The real app sends every label through one sentence-case step, so a lower-case word from the engine still shows with a capital.</footer>
+
+<script>
+const R = [[16,25],[17,21],[18,22],[19,28],[20,35],[21,31],[22,26],[23,24],[24,31],[25,45],[26,15],[27,34],[28,38],[29,24],[30,21],[31,24],[32,28],[33,27],[34,26],[35,32],[36,24],[37,22],[38,58],[39,61],[40,70],[41,59],[42,99],[43,98],[44,94],[45,35],[46,50],[47,83],[48,90],[49,86],[50,76],[51,83],[52,99],[53,97],[54,81],[55,83],[56,44],[57,78],[58,99],[59,96],[60,97],[61,71],[62,100],[63,67],[64,69],[65,27],[66,26],[67,83],[68,36],[69,53],[70,63],[71,17],[72,48],[73,18],[74,20],[75,21],[76,45],[77,22],[79,23],[80,65],[81,38],[82,35],[83,33],[84,46],[85,57],[86,40],[87,22],[88,93],[89,67],[90,73],[91,72],[92,92],[93,96],[94,71],[95,80],[96,55],[97,76],[98,59],[99,80],[100,93],[101,89],[102,98],[103,98],[104,91],[105,99],[106,91],[107,56],[108,57],[109,83],[110,59],[111,60],[112,58],[113,46],[114,65],[115,50],[116,65],[117,92],[118,96],[119,69],[120,75]];
+const HOT = [[42,45,6],[53,57,3],[62,64,5],[93,97,6],[102,110,12]];
+const oct = (cx, cy, r) => { const a = r * 0.414; return `${cx - a},${cy - r} ${cx + a},${cy - r} ${cx + r},${cy - a} ${cx + r},${cy + a} ${cx + a},${cy + r} ${cx - a},${cy + r} ${cx - r},${cy + a} ${cx - r},${cy - a}`; };
+
+// Smoothing: a centred 3-minute average, then a Catmull-Rom curve through the points (no overshoot past 0 or 100).
+function smooth(points, k = 1) {
+  return points.map(([m], i) => {
+    const win = points.slice(Math.max(0, i - k), i + k + 1);
+    return [m, win.reduce((a, p) => a + p[1], 0) / win.length];
+  });
+}
+function curve(pts) {
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+function cpuSvg(dark) {
+  const W = 352, H = 108, pl = 2, pr = 34, pt = 20, pb = 16, w = W - pl - pr, h = H - pt - pb, ink = dark ? "#e8e8e8" : "#3a3a3a", mute = dark ? "#8c887f" : "#8b857a";
+  const x = (m) => pl + (m / 120) * w, y = (c) => pt + (1 - c / 100) * h;
+  let s = "";
+  for (const [a, b, n] of HOT) {
+    const cx = (x(a) + x(b)) / 2;
+    s += `<rect x="${x(a)}" y="${pt}" width="${Math.max(2, x(b) - x(a))}" height="${h}" fill="${dark ? "rgba(255,255,255,.08)" : "rgba(0,0,0,.07)"}" rx="2"/>`;
+    s += `<polygon points="${oct(cx, 9, 8)}" fill="${dark ? "#e8e8e8" : "#2b2b2b"}"/><text x="${cx}" y="12.2" font-size="8.5" font-weight="700" text-anchor="middle" fill="${dark ? "#111" : "#fff"}">${n}</text>`;
+  }
+  s += `<line x1="${pl}" x2="${pl + w}" y1="${y(90)}" y2="${y(90)}" stroke="${ink}" stroke-opacity=".5" stroke-dasharray="2 3"/><text x="${pl + w + 4}" y="${y(90) + 3}" font-size="9.5" fill="${mute}">90%</text>`;
+  s += `<line x1="${pl}" x2="${pl + w}" y1="${y(70)}" y2="${y(70)}" stroke="${ink}" stroke-opacity=".22" stroke-dasharray="2 3"/><text x="${pl + w + 4}" y="${y(70) + 3}" font-size="9.5" fill="${mute}">70%</text>`;
+  const pts = smooth(R).map(([m, c]) => [x(m), y(c)]);
+  const line = curve(pts);
+  s += `<path d="${line} L${pts.at(-1)[0]},${y(0)} L${pts[0][0]},${y(0)} Z" fill="${dark ? "rgba(255,255,255,.08)" : "rgba(58,58,58,.09)"}"/>`;
+  s += `<path d="${line}" fill="none" stroke="${ink}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<text x="${pl}" y="${H - 3}" font-size="9.5" fill="${mute}">4:08 PM</text><text x="${pl + w}" y="${H - 3}" font-size="9.5" fill="${mute}" text-anchor="end">6:08 PM</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+function diskSvg(P, rings, end) {
+  const W = 352, H = 96, pl = 4, pr = 44, pt = 6, pb = 16, w = W - pl - pr, h = H - pt - pb, max = 160;
+  const x = (t) => pl + (t / 18.1) * w, y = (g) => pt + (1 - g / max) * h;
+  let s = "";
+  for (const [g, n, c] of [[98.9, "Low", "#5e5a52"], [49.4, "Critical", "#c8322a"]]) s += `<line x1="${pl}" x2="${pl + w}" y1="${y(g)}" y2="${y(g)}" stroke="${c}" stroke-opacity=".5" stroke-dasharray="2 3"/><text x="${pl + w + 4}" y="${y(g) + 3}" font-size="9.5" fill="${c}">${n}</text>`;
+  const pts = P.map(([t, g]) => `${x(t).toFixed(1)},${y(g).toFixed(1)}`).join(" ");
+  s += `<polygon points="${x(P[0][0])},${y(0)} ${pts} ${x(P.at(-1)[0])},${y(0)}" fill="rgba(58,58,58,.10)"/><polyline points="${pts}" fill="none" stroke="#3a3a3a" stroke-width="1.8"/>`;
+  for (const [t, g, label] of rings) s += `<circle cx="${x(t)}" cy="${y(g)}" r="3.2" fill="#fff" stroke="#3a3a3a" stroke-width="1.6"/><text x="${x(t) - 6}" y="${y(g) - 7}" font-size="9.5" font-weight="600" text-anchor="end">${label}</text>`;
+  s += `<text x="${pl}" y="${H - 3}" font-size="9.5" fill="#8b857a">12 AM</text><text x="${pl + w}" y="${H - 3}" font-size="9.5" fill="#8b857a" text-anchor="end">${end}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+
+// ---------- builders ----------
+const cells = (held, resumed = 0) => `<span class="cells">${Array.from({ length: held }, (_, i) => `<i class="cell ${["", "o2", "o3"][i % 3]}"></i>`).join("")}${'<i class="cell out"></i>'.repeat(resumed)}</span>`;
+const tabs = (on, disk = "27% free", alert = false) => `<div class="tabs"><span class="${on === "load" ? "on" : ""}">Load</span><span class="${on === "disk" ? "on" : ""} ${alert ? "alert" : ""}">Disk<small>${disk}</small></span></div>`;
+const meterCpu = (pct, hot) => `<div class="meter"><div class="cap"><span><b>CPU ${pct}%</b></span><span>${hot ? "Cool again under 70%" : "Steps in at 90%"}</span></div><div class="track"><div class="used ${hot ? "stop" : ""}" style="width:${pct}%"></div><div class="tick" style="left:70%"></div><div class="oct ${hot ? "hot" : ""}" style="left:90%"></div></div></div>`;
+const meterMem = (used, total, word, hot) => `<div class="meter"><div class="cap"><span><b>Memory ${used} of ${total} GB</b></span><span>Pressure ${word}</span></div><div class="track"><div class="used ${hot ? "stop" : ""}" style="width:${Math.round(used / total * 100)}%"></div></div></div>`;
+const meterDisk = (pct, crit) => `<div class="meter"><div class="track"><div class="used ${crit ? "stop" : ""}" style="width:${pct}%"></div></div></div>`;
+const row = (nm, sub, fig, o = {}) => `<div class="run ${o.cell ? "c" : ""}">${o.cell ? `<span class="mk"><i class="cell ${o.cell === true ? "" : o.cell}"></i></span>` : ""}<div class="nm">${nm}${sub ? `<small>${sub}</small>` : ""}</div><div class="fig ${o.q ? "q" : ""}">${fig}</div></div>`;
+const blk = (head, right, rows, mock) => `<div class="blk inset"><div class="head"><span>${head}${mock ? ' <span class="mock">Mock</span>' : ""}</span><span>${right || ""}</span></div>${rows.join("")}</div>`;
+const head = (v, sub, right = "") => `<div class="phead"><div><div class="v">${v}</div><div class="sub">${sub}</div></div><div class="r">${right}</div></div>`;
+const acts = (...bs) => `<div class="acts">${bs.map(([t, cls = "", dis]) => `<button class="${cls}" ${dis ? "disabled" : ""}>${t}</button>`).join("")}</div>`;
+const foot = (l = "Up to date", r = "Version 0.1.0", btn) => `<div class="foot"><span>${l}</span>${btn ? `<button>${btn}</button>` : ""}<span class="r">${r}</span></div>`;
+const chart = (right, dark) => `<div class="blk inset chart"><div class="head"><span>CPU, last 2 hours</span><span>${right}</span></div>${cpuSvg(dark)}</div>`;
+const panel = (inner, cap) => `<div class="col"><div class="panel surf">${inner}</div>${cap ? `<div class="cap-under">${cap}</div>` : ""}</div>`;
+const fill = (id, html) => (document.getElementById(id).innerHTML = html);
+
+const HELD4 = [
+  row("Virama · npm test", "Paused 11 min · 8 processes · resumes next", "344 MB", { cell: true }),
+  row("Atlas · node --test worker", "Paused 2 min · 4 processes", "146 MB", { cell: "o2" }),
+  row("Orbit · pytest", "Paused 1 min · 7 processes", "183 MB", { cell: "o3" }),
+  row("Atlas · claude plugin test", "Held by its cap of 1 at a time · 2 processes", "79 MB", { cell: true }),
+];
+
+// ---------- A · setup: one idea per page, drawn from three parts ----------
+// The parts: hex cells (test runs), the octagon (Virama), one meter (the Mac). Everything else is text.
+// Motion: Motion (motion.dev) timelines, wired in the module script below. Two curves of one family:
+// ease-out cubic-bezier(.23,1,.32,1) for anything that enters or leaves, ease-in-out cubic-bezier(.77,0,.175,1)
+// for anything that moves on screen. Nothing appears from nothing (opacity 0 + scale .95), nothing pops, nothing loops for show.
+const HEX = "M0,-9 L7.8,-4.5 L7.8,4.5 L0,9 L-7.8,4.5 L-7.8,-4.5Z";
+const TONES = ["var(--amber)", "var(--olive)", "var(--bark)"];
+const ORG = 'style="transform-box:fill-box;transform-origin:50% 50%"';
+const LEFT = 'style="transform-box:fill-box;transform-origin:0 50%"';
+const octo = (cx, cy, r, cls) => `<g class="${cls}" ${ORG}><polygon points="${oct(cx, cy, r)}" fill="currentColor"/><polygon points="${oct(cx, cy, r * .58)}" fill="none" stroke="#fff" stroke-width="1.6" opacity=".9"/></g>`;
+const cell = (x, y, i, cls) => `<g class="${cls}" ${ORG}><path d="${HEX}" transform="translate(${x} ${y})" fill="${TONES[i % 3]}"/></g>`;
+const meter = (x, y, w, label, num, fillCls = "fill", extra = "") => `
+  <text x="${x}" y="${y - 14}" font-size="12" font-weight="600" fill="#5e5a52">${label}</text>
+  <text class="num" x="${x + w}" y="${y - 13}" font-size="15" font-weight="650" fill="#1f1f1f" text-anchor="end" style="font-variant-numeric:tabular-nums">${num}</text>
+  <rect x="${x}" y="${y}" width="${w}" height="10" rx="5" fill="#000" fill-opacity=".08"/>
+  <rect class="${fillCls}" x="${x}" y="${y}" width="${w}" height="10" rx="5" fill="#2b2b2b" ${LEFT}/>${extra}`;
+const glyph = (x, y, s = 16, color = "#111") => `<svg x="${x}" y="${y}" width="${s}" height="${s}" viewBox="0 0 16 16" style="color:${color}"><use href="#vglyph"/></svg>`;
+const RACCOON = `<path d="M2.2 6.2 L1.6 1.2 L5.6 3.6 Q9 2.4 12.4 3.6 L16.4 1.2 L15.8 6.2 Q17 8 16.6 10 Q15.6 14.6 9 14.6 Q2.4 14.6 1.4 10 Q1 8 2.2 6.2 Z" fill="#1f1f1f"/><path d="M3 8.6 Q5.6 6.8 8 8.4 Q9 9 10 8.4 Q12.4 6.8 15 8.6 Q14 11 12 10.8 Q10.2 10.6 9 10 Q7.8 10.6 6 10.8 Q4 11 3 8.6 Z" fill="#fff"/><circle cx="6" cy="9" r="1" fill="#1f1f1f"/><circle cx="12" cy="9" r="1" fill="#1f1f1f"/>`;
+
+const SCENES = {
+  // Runs pour in and the Mac redlines; Virama steps in, the rest wait their turn, the Mac calms.
+  welcome: () => meter(250, 112, 250, "Your Mac", "20%") +
+    [0, 1, 2, 3, 4].map((i) => cell(60, 117, i, `c w1 i${i}`)).join("") +
+    [0, 1, 2].map((i) => cell(60, 117, i + 1, `c w2 i${i}`)).join("") +
+    `<g class="gate" style="color:var(--stop)">${octo(212, 117, 15, "o")}</g>`,
+  // The helper keeps working; only its test run waits at the octagon.
+  helpers: () => `<g class="tile" ${ORG}><rect x="70" y="77" width="64" height="64" rx="16" fill="#fff" fill-opacity=".9" stroke="#000" stroke-opacity=".07"/>
+      <image class="lg a" href="claude.svg" x="86" y="93" width="32" height="32"/><image class="lg b" href="cursor.svg" x="86" y="93" width="32" height="32" opacity="0"/></g>
+    <text class="nm a" x="102" y="166" font-size="12" font-weight="600" fill="#1f1f1f" text-anchor="middle">Claude Code</text>
+    <text class="nm b" x="102" y="166" font-size="12" font-weight="600" fill="#1f1f1f" text-anchor="middle" opacity="0">Cursor</text>
+    <line x1="150" x2="470" y1="109" y2="109" stroke="#000" stroke-opacity=".08" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"/>` +
+    [0, 1, 2, 3].map((i) => cell(102, 109, i, `c r${i}`)).join("") +
+    `<g style="color:#2b2b2b">${octo(330, 109, 15, "o")}</g><text x="470" y="113" font-size="12" font-weight="600" fill="#5e5a52">Mac</text>`,
+  // Memory runs short; Trash Panda lifts the old copies out of the bar.
+  tp: () => meter(150, 112, 300, "Memory", "92%", "fill", [0, 1, 2].map((i) => `<rect class="seg s${i}" x="${330 + i * 36}" y="112" width="${i === 2 ? 26 : 34}" height="10" rx="${i === 2 ? 5 : 1.5}" fill="var(--stop)" fill-opacity="${[.95, .8, .65][i]}" ${ORG}/>`).join("")) +
+    `<g class="rac" ${ORG}><svg x="474" y="96" width="40" height="36" viewBox="0 0 18 16">${RACCOON}</svg></g>
+    <text class="old" x="390" y="148" font-size="11.5" fill="#8b857a" text-anchor="middle">Old copies</text>`,
+  // The file watcher fills its ring to the mark; Virama restarts it small.
+  watch: () => `<circle cx="280" cy="105" r="66" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="10"/>
+    <circle class="arc" cx="280" cy="105" r="66" fill="none" stroke="#2b2b2b" stroke-width="10" stroke-linecap="round" transform="rotate(-90 280 105)"/>
+    <g style="color:#2b2b2b" class="mk">${octo(280 + 66 * Math.cos(Math.PI * 2 * .8 - Math.PI / 2), 105 + 66 * Math.sin(Math.PI * 2 * .8 - Math.PI / 2), 11, "o")}</g>
+    <text x="280" y="92" font-size="11.5" font-weight="600" fill="#5e5a52" text-anchor="middle">File watcher</text>
+    <text class="num" x="280" y="116" font-size="20" font-weight="650" fill="#1f1f1f" text-anchor="middle" style="font-variant-numeric:tabular-nums">110 MB</text>
+    <text class="ok" x="280" y="134" font-size="11.5" fill="#8b857a" text-anchor="middle" opacity="0">Restarted</text>`,
+  // A new version waits while the Mac is busy, then takes the old one's place.
+  update: () => meter(150, 92, 300, "Your Mac", "96%") +
+    `<text x="150" y="160" font-size="12" font-weight="600" fill="#5e5a52">Virama</text>
+    <g class="v old" ${ORG}><rect x="206" y="146" width="48" height="22" rx="11" fill="#2b2b2b"/><text x="230" y="161" font-size="12" font-weight="650" fill="#fff" text-anchor="middle">1.4</text></g>
+    <g class="v new" ${ORG}><rect x="402" y="146" width="48" height="22" rx="11" fill="var(--olive)"/><text x="426" y="161" font-size="12" font-weight="650" fill="#fff" text-anchor="middle">1.5</text></g>
+    <g class="gate" style="color:var(--stop)">${octo(380, 157, 11, "o")}</g>`,
+  // Counts leave the Mac; the name stays.
+  counts: () => `<text x="70" y="62" font-size="12" font-weight="600" fill="#5e5a52">On your Mac</text>` +
+    [["12", "test runs held"], ["8", "busy minutes"]].map(([n, w], i) => `<g><rect x="70" y="${78 + i * 34}" width="34" height="22" rx="11" fill="var(--olive)"/><text x="87" y="${93 + i * 34}" font-size="12" font-weight="650" fill="#fff" text-anchor="middle">${n}</text><text x="114" y="${93 + i * 34}" font-size="12.5" fill="#1f1f1f">${w}</text>
+      <g class="mv p${i}" ${ORG} opacity="0"><rect x="70" y="${78 + i * 34}" width="34" height="22" rx="11" fill="var(--olive)"/><text x="87" y="${93 + i * 34}" font-size="12" font-weight="650" fill="#fff" text-anchor="middle">${n}</text></g></g>`).join("") +
+    `<rect x="70" y="146" width="86" height="22" rx="6" fill="#fff" stroke="#000" stroke-opacity=".12"/><text x="113" y="161" font-size="11.5" fill="#1f1f1f" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">my-app</text><text x="166" y="161" font-size="12.5" fill="#1f1f1f">folder name</text>
+    <text class="stay" x="268" y="161" font-size="11.5" fill="#8b857a" opacity="0">Stays here</text>
+    <text x="420" y="62" font-size="12" font-weight="600" fill="#5e5a52">Virama team</text>
+    <rect x="420" y="74" width="100" height="64" rx="14" fill="#fff" fill-opacity=".85" stroke="#000" stroke-opacity=".07"/>
+    <text class="got" x="470" y="111" font-size="12" font-weight="600" fill="#1f1f1f" text-anchor="middle" opacity="0">12 · 8</text>`,
+  // The menu bar icon, in the four states a person will see.
+  ready: () => `<rect x="40" y="58" width="480" height="46" rx="12" fill="#fff" fill-opacity=".88" stroke="#000" stroke-opacity=".07"/>
+    <text x="64" y="86" font-size="14" font-weight="700" fill="#111">Finder</text><text x="124" y="86" font-size="14" fill="#111">File</text><text x="162" y="86" font-size="14" fill="#111">Edit</text>
+    <text x="498" y="86" font-size="14" fill="#111" text-anchor="end">6:20 PM</text>
+    <g class="st s0" ${ORG}>${glyph(396, 70, 22)}</g>
+    <g class="st s1" ${ORG} opacity="0">${glyph(352, 70, 22)}${[0, 1, 2].map((i) => `<path d="${HEX}" transform="translate(${384 + i * 13} 81) scale(.68)" fill="#111"/>`).join("")}</g>
+    <g class="st s2" ${ORG} opacity="0"><rect x="300" y="68" width="122" height="26" rx="8" fill="#111"/>${glyph(308, 72, 18, "#fff")}<text x="332" y="86" font-size="13.5" font-weight="700" fill="#fff">CPU 98%</text></g>
+    <g class="st s3" ${ORG} opacity="0">${glyph(396, 70, 22)}</g>` +
+    ["Calm", "3 test runs waiting", "Busy: Virama steps in", "Calm again"].map((t, i) => `<text class="say y${i}" x="280" y="146" font-size="13" fill="#5e5a52" text-anchor="middle" ${i ? 'opacity="0"' : ""}>${t}</text>`).join(""),
+  // The one missing piece.
+  node: () => `<g class="eng" opacity=".3">${glyph(184, 87, 36)}<text x="230" y="111" font-size="15" font-weight="650" fill="#1f1f1f">Virama</text></g>
+    <path d="M0,-30 L26,-15 L26,15 L0,30 L-26,15 L-26,-15Z" transform="translate(390 105)" fill="none" stroke="#2b2b2b" stroke-opacity=".3" stroke-width="1.5" stroke-dasharray="4 5"/>
+    <g class="pc" ${ORG}><path d="M0,-27 L23.4,-13.5 L23.4,13.5 L0,27 L-23.4,13.5 L-23.4,-13.5Z" transform="translate(390 105)" fill="var(--olive)"/><text x="390" y="109" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">Node.js</text></g>`,
+};
+const stage = (k, still) => `<svg viewBox="0 0 560 210" class="sc" data-scene="${k}" ${still != null ? `data-at="${still}"` : ""}>${SCENES[k]()}</svg>`;
+const dots = (n) => `<span class="dots">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<i class="cell ${i < n ? "done" : i === n ? "now" : ""}"></i>`).join("")}</span>`;
+const ob = (n, k, h, one, extra, ctl, cap, stills) => `<div class="col"><div class="ob surf"><div class="bar"><i></i><i></i><i></i></div>
+  <div class="stage">${stage(k)}</div>
+  <div class="txt"><h3>${h}</h3><p class="one">${one}</p>${extra || ""}</div>
+  <div class="ctl">${n ? dots(n) : '<span class="dots"></span>'}${ctl}</div></div>
+  <div class="frames">${stills.map((t) => `<div class="fr">${stage(k, t)}</div>`).join("")}</div>
+  ${cap ? `<div class="cap-under" style="max-width:600px">${cap}</div>` : ""}</div>`;
+const b = (t, sec) => `<button class="${sec ? "sec" : ""}">${t}</button>`;
+
+fill("onb1",
+  ob(1, "welcome", "Stop your Mac from redlining", "Virama makes AI test runs take turns.", "", b("Get started"),
+    "<b>1 · Welcome.</b> Runs pour in and the meter turns red. The octagon steps in, the rest wait, the meter settles.", [1.5, 3.2, 5.0]) +
+  ob(2, "helpers", "Which AI helpers do you use?", "Their test runs take turns. The helpers keep working.",
+    `<div class="mid"><span class="chip on"><img src="claude.svg" alt="">Claude Code<span class="tk"></span></span><span class="chip on"><img src="cursor.svg" alt="">Cursor<span class="tk"></span></span><span class="chip off"><span class="lt">C</span>Codex<span class="tk"></span></span></div>`,
+    b("Back", true) + b("Next"), "<b>2 · Helpers.</b> A run leaves the helper and waits at the octagon; the helper is never held. Found helpers start ticked.", [1.0, 2.2, 4.6]));
+fill("onb2",
+  ob(3, "tp", "Better with Trash Panda", "It clears old copies when memory runs short.", `<span class="rec">Recommended</span>`, b("Not now", true) + b("Use together"),
+    "<b>3 · Trash Panda.</b> The old copies are the red end of the memory bar. Trash Panda lifts them out and the bar settles.", [0.8, 2.6, 4.6]) +
+  ob(4, "watch", "Keep the file watcher small", "Virama restarts it when it bloats. Nothing is lost.", `<span class="rec">Recommended · asks your password once</span>`, b("Not now", true) + b("Turn on"),
+    "<b>4 · File watcher.</b> The ring fills to the 500 MB mark, then Virama restarts the watcher and it starts small.", [1.2, 2.6, 4.4]));
+fill("onb3",
+  ob(5, "update", "Stay up to date", "Updates install only while your Mac is calm.", `<span class="rec">Recommended</span>`, b("Not now", true) + b("Turn on"),
+    "<b>5 · Updates.</b> The new version waits while the Mac is busy, then takes the old one's place.", [0.8, 2.6, 4.6]) +
+  ob(6, "counts", "Help make Virama better", "Share anonymous counts. Never names, files or code.", "", b("No thanks", true) + b("Share counts"),
+    "<b>6 · Anonymous counts.</b> The numbers travel; the folder name stays on the Mac. Off until you choose.", [0.4, 1.6, 4.0]));
+fill("onb3b",
+  ob(7, "ready", "Ready", "Virama lives in your menu bar.", `<label class="sw-line"><span class="sw on"></span>Start at login</label>`, b("Back", true) + b("Start Virama"),
+    "<b>7 · Ready.</b> The icon in its four states, three seconds each.", [4.0, 7.0, 10.0]) +
+  ob(0, "ready", "Virama is on", "It steps in only when your Mac gets busy.", "", b("Open Virama"),
+    "<b>Done.</b> Open Virama shows the panel under the icon.", [1.0, 4.0, 7.0]));
+fill("onb4",
+  ob(0, "node", "Virama needs Node.js", "Install it, then try again.", "", b("Get Node.js", true) + b("Try again"),
+    "<b>Error · no Node.js.</b> The one piece Virama cannot fetch itself.", [0.5, 1.6, 3.0]));
+
+// ---------- D · Load tab ----------
+fill("load1",
+  panel(tabs("load") + head("Cool", "Nothing held · 5 hot spells today") + meterCpu(34) + meterMem(8.4, 16, "normal") + chart("32 runs paused, all resumed") + acts(["Nothing held", "", true]) + foot(),
+    "<b>1 · Cool, nothing held.</b> The resting state. The button keeps its place, greyed, with its reason.") +
+  panel(tabs("load") + head("Cool", "Resuming one run every 10 s", cells(4, 2)) + meterCpu(42) + meterMem(9.1, 16, "normal") + chart("32 runs paused") + blk("Held", "752 MB", HELD4, true) + acts(["Resume all 4 now"]) + foot(),
+    "<b>2 · Cool, runs still held.</b> Filled cells: held now. Outlines: resumed. Oldest resumes first.") +
+  panel(tabs("load") + head("Hot", "CPU over 90% for 2 min 41 s", `<span class="badge stop">Hot</span>${cells(3, 0)}`) + meterCpu(100, true) + meterMem(9.1, 16, "normal") +
+    blk("Since 6:05 PM", "", [row("Ended dead work", "Bulk runs whose session had gone", "22 processes"), row("Lowered bulk work", "Lowest priority, efficiency cores", "46 processes"), row("Paused bulk work", "Newest first, whole runs", "3 runs"), row("Asked Trash Panda to clean", "Old project copies", "Nothing to clear", { q: true })]) +
+    blk("Most CPU now", "", [row("Atlas · node --test", "Lowered · 2 processes", "123%"), row("Virama · npm test", "Lowered · 2 processes", "107%"), row("Claude", "Never touched", "64%")], true) +
+    acts(["Resume all 3 now"]) + foot(),
+    "<b>3 · Hot on CPU.</b> The one red: the stop-sign badge, the bar and its step-in mark."));
+
+fill("load2",
+  panel(tabs("load") + head("Hot", "CPU over 90% for 1 min 10 s", `<span class="badge stop">Hot</span>`) + meterCpu(96, true) + meterMem(10.2, 16, "normal") +
+    `<div class="banner"><span><b>Nothing to pause.</b> The CPU is your sessions and apps, which Virama never touches.</span></div>` +
+    blk("Most CPU now", "", [row("Claude", "Never touched", "212%"), row("Xcode", "Never touched", "180%"), row("Node · next dev", "A server: never touched", "95%")], true) +
+    acts(["Nothing held", "", true]) + foot(),
+    "<b>4 · Hot, nothing it may touch.</b> Says why it takes no step, and who uses the CPU.") +
+  panel(tabs("load") + head("Watch only", "Virama notes steps and takes none", `<span class="badge watch">Watch only</span>`) + meterCpu(97) + meterMem(9.4, 16, "normal") +
+    blk("Would have, since 6:05 PM", "", [row("Lowered bulk work", "", "46 processes", { q: true }), row("Paused bulk work", "", "4 runs", { q: true }), row("Ended dead work", "", "22 processes", { q: true })]) +
+    acts(["Turn off watch only"]) + foot(),
+    "<b>5 · Watch only.</b> A setting, off by default. Figures are grey: nothing happened.") +
+  panel(tabs("load") + head("Cool", "Resuming all held runs", cells(1, 3)) + meterCpu(48) + meterMem(9.1, 16, "normal") +
+    blk("Held", "79 MB", [row("Atlas · claude plugin test", "Held by its cap of 1 at a time · 2 processes", "79 MB", { cell: true })], true) +
+    acts(["Resuming 3 of 4…", "busy"]) + foot(),
+    "<b>6 · Resume all, at work.</b> The button names its progress. A run held by its cap stays held."));
+
+fill("load3",
+  panel(tabs("load") + head("Cool", "Resuming one run every 10 s", cells(4)) + meterCpu(42) + meterMem(9.1, 16, "normal") + blk("Held", "752 MB", HELD4, true) +
+    `<div class="banner err"><span><b>Could not resume.</b> Virama said: "Permission denied". The runs stay held.</span><span class="x">Try again</span></div>` + foot(),
+    "<b>7 · A command failed.</b> Says what failed and keeps the last good figures.") +
+  panel(tabs("load") + head("Not running", "Last reading 4 min ago") +
+    `<div class="blk inset say">Virama stopped. It resumed every run it held before it stopped.</div>` + acts(["Start Virama"]) + foot(),
+    "<b>8 · Virama off.</b> The icon greys and reads \"Off\".") +
+  panel(tabs("load") + head("Could not read", "Virama's state file is damaged") +
+    `<div class="blk inset say">The panel shows no figures it cannot read. It tries again every 3 seconds.</div>` + acts(["Open the log", "sec"]) + foot(),
+    "<b>9 · Unreadable state.</b> Never \"all clear\" on a failed read.") +
+  panel(tabs("load") + head("Cool", "Nothing held") + meterCpu(28) + meterMem(7.9, 16, "normal") + acts(["Nothing held", "", true]) +
+    foot("Virama 0.2.0 is out", "Version 0.1.0", "Update now"),
+    "<b>10 · Update ready.</b> The icon reads \"Update\". Updating resumes held runs first."));
+
+// ---------- E · memory hot with settings ----------
+const VSET = `<div class="settings surf set">
+  <h3>Settings</h3>
+  <div class="blk inset"><div class="head">Step in</div>
+    <div class="thr"><span>CPU above</span><input type="range" min="40" max="95" value="90"><span class="v">90%</span></div>
+    <div class="thr"><span>Cool below</span><input type="range" min="40" max="95" value="70"><span class="v">70%</span></div>
+    <div class="r"><span>For at least</span><span class="mini-seg"><span>10 s</span><span class="on">30 s</span><span>1 min</span><span>2 min</span></span></div>
+  </div>
+  <div class="blk inset"><div class="head">Steps</div>
+    <div class="r"><span>End runs whose session has gone</span><span class="sw on"></span></div>
+    <div class="r"><span>End leftover test runs<small>When memory is short</small></span><span class="sw on"></span></div>
+    <div class="r"><span>Keep the file watcher small<small>Restarts it past 500 MB</small></span><span class="sw on"></span></div>
+    <div class="r"><span>Watch only, take no step</span><span class="sw"></span></div>
+  </div>
+  <div class="blk inset"><div class="head">App</div>
+    <div class="r"><span>Start at login</span><span class="sw on"></span></div>
+    <div class="r"><span>Update automatically</span><span class="sw"></span></div>
+    <div class="r"><span>Your AI helpers</span><span class="link">Change</span></div>
+  </div></div>`;
+fill("memset", panel(tabs("load") + head("Hot", "Memory pressure yellow for 1 min 5 s", `<span class="badge stop">Hot</span>`) + meterCpu(61) + meterMem(15.1, 16, "yellow", true) +
+  blk("Since 6:30 PM", "Freed 2.5 GB", [row("Ended leftover test runs", "3 runs whose Claude session had ended", "1.9 GB"), row("Restarted the file watcher", "It had grown to 640 MB", "600 MB"), row("Asked Trash Panda to clean", "Old project copies", "−3.2 GB disk")]) +
+  `<div class="blk inset say">Under memory pressure Virama does not pause runs: a paused run keeps its memory.</div>` +
+  blk("Most memory now", "", [row("Claude", "Never touched", "3.1 GB"), row("Figma tool server", "7 copies · never touched", "512 MB"), row("Uv tool server", "7 copies, 3 never connected", "245 MB")]) +
+  acts(["Nothing held", "", true]) + foot()) + VSET);
+
+// ---------- F · Disk tab ----------
+const P1 = [[0,121],[3,123],[6,125],[9,126],[12,127],[14,128],[15,128.6],[15.8,128.7],[15.95,132.8],[18.1,132.8]];
+fill("disk1",
+  panel(tabs("disk") + head("132.8 GB", "Free of 494.4 GB · 4.1 GB cleared today") + meterDisk(73) +
+    `<div class="blk inset chart"><div class="head"><span>Free space, today</span><span></span></div>${diskSvg(P1, [[15.95, 132.8, "−4.1 GB"]], "6:08 PM")}</div>` +
+    blk("", "", [row("Next run", "At 6:57 PM · every hour", "—", { q: true }), row("Asked by Virama · memory short", "6:07 PM · old project copies", "Nothing to clear", { q: true }), row("Asked by Virama · schedule", "5:57 PM", "−4.1 GB")]) +
+    acts(["Clean now"]) + foot("Trash Panda up to date", "Version 0.1.1"),
+    "<b>1 · Normal.</b> Trash Panda's approved panel. \"Asked by Virama\" names the cleanups Virama started.") +
+  panel(tabs("disk", "Cleaning") + head("132.8 GB", "Cleaning: −1.2 GB so far") + meterDisk(72) +
+    blk("", "", [row("Now · by hand", "Rebuildable folders, then old project copies", "−1.2 GB"), row("Asked by Virama · schedule", "5:57 PM", "−4.1 GB")]) +
+    acts(["Cleaning…", "busy"]) + foot("Trash Panda up to date", "Version 0.1.1"),
+    "<b>2 · Cleaning.</b> Icon: \"−1.2 GB\" on a highlight. When it ends, Trash Panda's own card shows.") +
+  panel(tabs("disk", "8% free", true) + head("39.5 GB", "Under the critical mark", `<span class="badge" style="background:#111;color:#fff">Critical</span>`) + meterDisk(92, true) +
+    blk("", "", [row("Next run", "Now: free space is under the low mark", "—", { q: true }), row("Asked by Virama · memory short", "6:07 PM · old project copies", "−0.8 GB")]) +
+    acts(["Clean now"]) + foot("Trash Panda up to date", "Version 0.1.1"),
+    "<b>3 · Disk critical.</b> The tab label turns bold, the icon becomes \"Disk 8%\" in a black capsule. Hot still wins the icon."));
+fill("disk2",
+  panel(tabs("disk", "Not set up") + head("Disk", "Trash Panda is not on this Mac") +
+    `<div class="blk inset say">Trash Panda clears files that rebuild themselves when your disk runs low. It never removes your own work. With it, Virama can also free memory faster.</div>` +
+    acts(["Add Trash Panda"]) + foot("", ""),
+    "<b>4 · Trash Panda not installed.</b> One offer, then the tab is quiet.") +
+  panel(tabs("disk", "27% free") + head("132.8 GB", "4.1 GB cleared today") + meterDisk(73) +
+    `<div class="banner"><span><b>Working apart.</b> Trash Panda runs on its own schedule. Let Virama ask it to clean when memory is short.</span><span class="x">Use together</span></div>` +
+    acts(["Clean now"]) + foot("Trash Panda up to date", "Version 0.1.1"),
+    "<b>5 · Both installed, not linked.</b> The Disk tab still works; one line offers the link.") +
+  panel(tabs("disk", "—") + head("Not running", "Trash Panda's last reading was 2 h ago") +
+    `<div class="blk inset say">Its setup is missing or it stopped.</div>` + acts(["Set up Trash Panda"]) + foot("", ""),
+    "<b>6 · Trash Panda off.</b> Same words and shape as Virama off."));
+
+// ---------- H · dark ----------
+fill("dark",
+  panel(tabs("load") + head("Cool", "Resuming one run every 10 s", cells(2, 1)) + meterCpu(38) + meterMem(8.8, 16, "normal") + chart("32 runs paused", true) +
+    blk("Held", "490 MB", HELD4.slice(0, 2), true) + acts(["Resume all 2 now"]) + foot()));
+
+// ---------- C · icons ----------
+const ICONS = [
+  ["", "", "Cool", "Nothing held. The glyph alone."],
+  ["", cells(3), "Runs held", "One small cell per held run, up to 5. Then \"6 held\"."],
+  ["crit", "CPU 100%", "Hot: CPU", "The capsule is cut like the stop sign."],
+  ["crit", "Memory", "Hot: memory", "Pressure yellow or red."],
+  ["crit", "Disk 8%", "Disk critical", "From Trash Panda: under its critical mark."],
+  ["off", "Off", "Virama off", "Virama gives no reading."],
+  ["", "Disk 11%", "Disk low", "From Trash Panda: under its low mark."],
+  ["run", "−4.1 GB", "Cleaning", "A Trash Panda cleanup is running."],
+  ["", "Watch only", "Watch only", "Virama notes steps and takes none."],
+  ["", "Update", "Update ready", "A newer Virama is out."],
+  ["off", "?", "Could not read", "Its state file cannot be read."],
+  ["", "Set up", "Not set up", "Setup is not finished."],
+];
+document.getElementById("icons").innerHTML = ICONS.map(([cls, text, name, why]) =>
+  `<div class="ic"><div class="strip"><span class="mbi ${cls}"><svg><use href="#vglyph"/></svg>${text}</span><span>6:08 PM</span></div><div class="cap"><b>${name}</b>${why}</div></div>`).join("");
+
+document.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => {
+  document.body.className = b.dataset.look;
+  document.querySelectorAll("[data-look]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+}));
+</script>
+<script type="module">
+// The setup scenes, on Motion (motion.dev). One curve family: ease-out to enter or leave, ease-in-out to move.
+// The central animation keeps playing under reduced motion (it is the explanation); nothing else on the page loops.
+import { animate, motionValue } from "https://cdn.jsdelivr.net/npm/motion@12.23.12/+esm";
+const O = [0.23, 1, 0.32, 1], IO = [0.77, 0, 0.175, 1];
+const STOP = "#c8322a", INK = "#2b2b2b";
+const num = (root, sel, v0, fmt) => { const el = root.querySelector(sel), mv = motionValue(v0); mv.on("change", (v) => (el.textContent = fmt(Math.round(v)))); el.textContent = fmt(v0); return mv; };
+const pct = (v) => `${v}%`, mb = (v) => `${v} MB`;
+
+const TL = {
+  welcome(r) {
+    const q = (s) => r.querySelector(s), fill = q(".fill"), o = q(".gate .o"), gate = q(".gate"), n = num(r, ".num", 20, pct);
+    const w1 = [...r.querySelectorAll(".w1")], w2 = [...r.querySelectorAll(".w2")];
+    const s = [[fill, { originX: [0, 0], scaleX: [0.2, 0.2], fill: [INK, INK] }, { duration: 0.01, at: 0 }], [n, [20, 20], { duration: 0.01, at: 0 }],
+      [o, { opacity: [0, 0], scale: [0.95, 0.95], y: [0, 0] }, { duration: 0.01, at: 0 }], [gate, { color: [STOP, STOP] }, { duration: 0.01, at: 0 }]];
+    [0.2, 0.45, 0.65, 0.8, 0.92].forEach((t, i) => s.push(
+      [w1[i], { opacity: [0, 1], scale: [0.95, 1], x: [0, 0] }, { duration: 0.35, ease: O, at: t }],
+      [w1[i], { x: 190 }, { duration: 0.75, ease: IO, at: t + 0.1 }],
+      [w1[i], { opacity: 0, scale: 0.95 }, { duration: 0.25, ease: O, at: t + 0.72 }]));
+    s.push([fill, { scaleX: 1 }, { duration: 1.4, ease: IO, at: 0.8 }], [n, 100, { duration: 1.4, ease: IO, at: 0.8 }],
+      [fill, { fill: STOP }, { duration: 0.4, ease: O, at: 1.7 }],
+      [o, { opacity: 1, scale: 1 }, { duration: 0.45, ease: O, at: 2.3 }]);
+    const spot = [126, 108, 90];
+    [2.5, 2.62, 2.72].forEach((t, i) => s.push(
+      [w2[i], { opacity: [0, 1], scale: [0.95, 1], x: [0, 0] }, { duration: 0.35, ease: O, at: t }],
+      [w2[i], { x: spot[i] }, { duration: 0.7, ease: IO, at: t + 0.1 }]));
+    s.push([fill, { scaleX: 0.6, fill: INK }, { duration: 0.9, ease: IO, at: 3.1 }], [n, 60, { duration: 0.9, ease: IO, at: 3.1 }],
+      [gate, { color: INK }, { duration: 0.4, ease: O, at: 3.3 }]);
+    [4.1, 4.8, 5.5].forEach((t, j) => {
+      s.push([o, { y: -26 }, { duration: 0.3, ease: IO, at: t }], [w2[j], { x: 190 }, { duration: 0.6, ease: IO, at: t + 0.1 }],
+        [w2[j], { opacity: 0, scale: 0.95 }, { duration: 0.25, ease: O, at: t + 0.6 }], [o, { y: 0 }, { duration: 0.3, ease: IO, at: t + 0.5 }]);
+      for (let k = j + 1; k < 3; k++) s.push([w2[k], { x: spot[k - j - 1] }, { duration: 0.45, ease: IO, at: t + 0.25 }]);
+    });
+    s.push([o, { opacity: 0, scale: 0.95 }, { duration: 0.3, ease: O, at: 6.3 }], [fill, { scaleX: 0.2 }, { duration: 0.6, ease: IO, at: 6.3 }],
+      [n, 20, { duration: 0.6, ease: IO, at: 6.3 }], [gate, { color: STOP }, { duration: 0.01, at: 6.95 }]);
+    w2.forEach((c) => s.push([c, { x: 0 }, { duration: 0.01, at: 6.95 }]));
+    return s;
+  },
+  helpers(r) {
+    const q = (s) => r.querySelector(s), c = [...r.querySelectorAll(".c")], o = q(".o");
+    const s = [[o, { y: [0, 0] }, { duration: 0.01, at: 0 }]];
+    [0, 4].forEach((h, half) => {
+      const a = c[half * 2], b2 = c[half * 2 + 1];
+      [[a, h + 0.4, 202], [b2, h + 1.1, 184]].forEach(([el, t, dx]) => s.push(
+        [el, { opacity: [0, 1], scale: [0.95, 1], x: [0, 0] }, { duration: 0.35, ease: O, at: t }],
+        [el, { x: dx }, { duration: 0.9, ease: IO, at: t + 0.15 }]));
+      s.push([o, { y: -26 }, { duration: 0.3, ease: IO, at: h + 2.3 }],
+        [a, { x: 368 }, { duration: 0.7, ease: IO, at: h + 2.4 }], [a, { opacity: 0, scale: 0.95 }, { duration: 0.25, ease: O, at: h + 3.0 }],
+        [b2, { x: 202 }, { duration: 0.45, ease: IO, at: h + 2.55 }],
+        [b2, { x: 368 }, { duration: 0.7, ease: IO, at: h + 2.95 }], [b2, { opacity: 0, scale: 0.95 }, { duration: 0.25, ease: O, at: h + 3.55 }],
+        [o, { y: 0 }, { duration: 0.3, ease: IO, at: h + 3.55 }]);
+    });
+    for (const [sel, show] of [[".lg.a", 0], [".nm.a", 0], [".lg.b", 1], [".nm.b", 1]]) {
+      const el = q(sel);
+      s.push([el, { opacity: show ? [0, 0] : [1, 1] }, { duration: 0.01, at: 0 }],
+        [el, { opacity: show ? 1 : 0 }, { duration: 0.35, ease: O, at: 3.85 }], [el, { opacity: show ? 0 : 1 }, { duration: 0.35, ease: O, at: 7.85 }]);
+    }
+    return s;
+  },
+  tp(r) {
+    const q = (s) => r.querySelector(s), fill = q(".fill"), rac = q(".rac"), old = q(".old"), n = num(r, ".num", 92, pct);
+    const seg = [q(".s2"), q(".s1"), q(".s0")];
+    const s = [[fill, { originX: [0, 0], scaleX: [0.6, 0.6] }, { duration: 0.01, at: 0 }], [rac, { opacity: [0, 0], y: [8, 8], scale: [0.95, 0.95] }, { duration: 0.01, at: 0 }],
+      [n, [92, 92], { duration: 0.01, at: 0 }],
+      [rac, { opacity: 1, y: 0, scale: 1 }, { duration: 0.5, ease: O, at: 0.9 }]];
+    [1.5, 1.66, 1.78].forEach((t, i) => s.push([seg[i], { y: [0, -16], opacity: [1, 0], scale: [1, 0.95] }, { duration: 0.55, ease: O, at: t }]));
+    s.push([n, 60, { duration: 0.9, ease: IO, at: 1.5 }], [old, { opacity: [1, 0] }, { duration: 0.3, ease: O, at: 1.5 }],
+      [rac, { opacity: 0, scale: 0.95 }, { duration: 0.35, ease: O, at: 3.2 }],
+      [n, 92, { duration: 0.6, ease: IO, at: 5.6 }], [old, { opacity: 1 }, { duration: 0.4, ease: O, at: 5.8 }]);
+    seg.forEach((el, i) => s.push([el, { y: 0, opacity: 1, scale: 1 }, { duration: 0.5, ease: O, at: 5.6 + i * 0.08 }]));
+    s.push([rac, { y: 8 }, { duration: 0.01, at: 6.95 }]);
+    return s;
+  },
+  watch(r) {
+    const q = (s) => r.querySelector(s), arc = q(".arc"), mk = q(".mk"), ok = q(".ok"), n = num(r, ".num", 110, mb);
+    return [[arc, { pathLength: [0.18, 0.18], stroke: [INK, INK] }, { duration: 0.01, at: 0 }], [mk, { color: [INK, INK] }, { duration: 0.01, at: 0 }],
+      [n, [110, 110], { duration: 0.01, at: 0 }],
+      [arc, { pathLength: 0.8 }, { duration: 2.6, ease: IO, at: 0.3 }], [n, 500, { duration: 2.6, ease: IO, at: 0.3 }],
+      [mk, { color: STOP }, { duration: 0.25, ease: O, at: 2.85 }], [arc, { stroke: STOP }, { duration: 0.25, ease: O, at: 2.85 }],
+      [arc, { pathLength: 0.06 }, { duration: 1.0, ease: IO, at: 3.4 }], [n, 40, { duration: 1.0, ease: IO, at: 3.4 }],
+      [mk, { color: INK }, { duration: 0.4, ease: O, at: 3.6 }], [arc, { stroke: INK }, { duration: 0.4, ease: O, at: 3.6 }],
+      [ok, { opacity: [0, 1] }, { duration: 0.4, ease: O, at: 4.3 }], [ok, { opacity: 0 }, { duration: 0.3, ease: O, at: 6.1 }],
+      [arc, { pathLength: 0.18 }, { duration: 0.6, ease: IO, at: 6.3 }], [n, 110, { duration: 0.6, ease: IO, at: 6.3 }],
+      [ok, { opacity: 0 }, { duration: 0.01, at: 6.99 }]];
+  },
+  update(r) {
+    const q = (s) => r.querySelector(s), fill = q(".fill"), gate = q(".gate"), o = q(".gate .o"), nv = q(".v.new"), ov = q(".v.old"), n = num(r, ".num", 96, pct);
+    return [[fill, { originX: [0, 0], scaleX: [0.96, 0.96], fill: [STOP, STOP] }, { duration: 0.01, at: 0 }], [n, [96, 96], { duration: 0.01, at: 0 }],
+      [gate, { color: [STOP, STOP] }, { duration: 0.01, at: 0 }], [o, { opacity: [1, 1], scale: [1, 1] }, { duration: 0.01, at: 0 }],
+      [nv, { x: [0, 0], opacity: [1, 1] }, { duration: 0.01, at: 0 }], [ov, { y: [0, 0], opacity: [1, 1] }, { duration: 0.01, at: 0 }],
+      [fill, { scaleX: 0.42, fill: INK }, { duration: 1.0, ease: IO, at: 1.6 }], [n, 42, { duration: 1.0, ease: IO, at: 1.6 }],
+      [gate, { color: INK }, { duration: 0.4, ease: O, at: 1.9 }], [o, { opacity: 0, scale: 0.95 }, { duration: 0.3, ease: O, at: 2.4 }],
+      [nv, { x: -196 }, { duration: 0.8, ease: IO, at: 2.7 }], [ov, { y: -10, opacity: 0 }, { duration: 0.4, ease: O, at: 2.75 }],
+      [nv, { opacity: 0 }, { duration: 0.3, ease: O, at: 6.0 }], [nv, { x: 0 }, { duration: 0.01, at: 6.32 }], [nv, { opacity: 1 }, { duration: 0.4, ease: O, at: 6.4 }],
+      [ov, { y: 0, opacity: 1 }, { duration: 0.4, ease: O, at: 6.4 }],
+      [gate, { color: STOP }, { duration: 0.01, at: 6.35 }], [o, { opacity: 1, scale: 1 }, { duration: 0.4, ease: O, at: 6.4 }],
+      [fill, { scaleX: 0.96, fill: STOP }, { duration: 0.5, ease: IO, at: 6.3 }], [n, 96, { duration: 0.5, ease: IO, at: 6.3 }],
+      [ov, { opacity: 1 }, { duration: 0.01, at: 6.99 }]];
+  },
+  counts(r) {
+    const q = (s) => r.querySelector(s), got = q(".got"), stay = q(".stay");
+    const s = [[got, { opacity: [0, 0] }, { duration: 0.01, at: 0 }], [stay, { opacity: [0, 0] }, { duration: 0.01, at: 0 }]];
+    [[q(".mv.p0"), 0.5, 17], [q(".mv.p1"), 0.64, -17]].forEach(([el, t, dy]) => s.push(
+      [el, { opacity: [0, 1], x: [0, 0], y: [0, 0], scale: [1, 1] }, { duration: 0.01, at: t }],
+      [el, { x: 383, y: dy }, { duration: 1.0, ease: IO, at: t + 0.02 }],
+      [el, { opacity: 0, scale: 0.95 }, { duration: 0.3, ease: O, at: t + 0.95 }],
+      [el, { x: 0, y: 0 }, { duration: 0.01, at: 6.6 }]));
+    s.push([got, { opacity: 1 }, { duration: 0.4, ease: O, at: 1.5 }], [stay, { opacity: 1 }, { duration: 0.4, ease: O, at: 1.9 }],
+      [got, { opacity: 0 }, { duration: 0.3, ease: O, at: 6.2 }], [stay, { opacity: 0 }, { duration: 0.3, ease: O, at: 6.2 }],
+      [got, { opacity: 0 }, { duration: 0.01, at: 6.99 }]);
+    return s;
+  },
+  ready(r) {
+    const st = [...r.querySelectorAll(".st")], say = [...r.querySelectorAll(".say")];
+    const s = [];
+    [st, say].forEach((g) => g.forEach((el, i) => s.push([el, { opacity: i ? [0, 0] : [1, 1], scale: i ? [0.97, 0.97] : [1, 1] }, { duration: 0.01, at: 0 }])));
+    [3, 6, 9].forEach((t, k) => [st, say].forEach((g) => s.push(
+      [g[k], { opacity: 0, scale: 0.97 }, { duration: 0.3, ease: O, at: t }],
+      [g[k + 1], { opacity: 1, scale: 1 }, { duration: 0.35, ease: O, at: t + 0.05 }])));
+    [st, say].forEach((g) => s.push([g[3], { opacity: 0, scale: 0.97 }, { duration: 0.3, ease: O, at: 11.65 }], [g[0], { opacity: 1, scale: 1 }, { duration: 0.35, ease: O, at: 11.65 }]));
+    return s;
+  },
+  node(r) {
+    const q = (s) => r.querySelector(s), pc = q(".pc"), eng = q(".eng");
+    return [[pc, { opacity: [0, 0], x: [60, 60], y: [-40, -40], scale: [0.95, 0.95] }, { duration: 0.01, at: 0 }], [eng, { opacity: [0.3, 0.3] }, { duration: 0.01, at: 0 }],
+      [pc, { opacity: 1, scale: 1 }, { duration: 0.35, ease: O, at: 0.4 }], [pc, { x: 0, y: 0 }, { duration: 0.9, ease: IO, at: 0.4 }],
+      [eng, { opacity: 1 }, { duration: 0.5, ease: O, at: 1.4 }],
+      [pc, { opacity: 0, scale: 0.95 }, { duration: 0.3, ease: O, at: 4.3 }], [eng, { opacity: 0.3 }, { duration: 0.4, ease: O, at: 4.3 }],
+      [pc, { x: 60, y: -40 }, { duration: 0.01, at: 4.9 }]];
+  },
+};
+const LOOP = { welcome: 7, helpers: 8, tp: 7, watch: 7, update: 7, counts: 7, ready: 12, node: 5 };
+for (const svg of document.querySelectorAll("svg.sc")) {
+  const k = svg.dataset.scene, seq = TL[k](svg);
+  seq.push([svg, { opacity: 1 }, { duration: 0.01, at: LOOP[k] - 0.01 }]);
+  const c = animate(seq, { repeat: Infinity });
+  if (svg.dataset.at != null) { c.pause(); c.time = Number(svg.dataset.at); }
+}
+document.documentElement.dataset.scenes = "ready";
+</script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+# Release workflow template. Lives in the package's own repo only.
+# Manual trigger only. No token anywhere: npm trusted publishing (OIDC) proves
+# the identity. The job runs in the GitHub environment "release" so it can be scoped
+# and audited; that environment may have no required reviewers (the dispatching login is
+# the owner's and the self-review rule would block it). The owner's approval is not in
+# GitHub: the release decision records its result and release.mjs runs its checks before
+# it dispatches this workflow.
+#
+# Setup once per package (owner): npm trusted publisher = this repo + this file;
+# GitHub environment "release" (no reviewer and no wait timer are required).
+# Flow: the leak scan runs before release on the publisher's own machine, on the record-start
+# commit, and the release record holds its result; release.mjs refuses without it. release.mjs
+# dispatches with the record-start commit (input commit); the check job refuses unless it is the
+# commit the workflow runs on, the build job prints the tarball hash, then release.mjs dispatches
+# with that recorded hash. A different commit or a different tarball cannot publish.
+#
+# Action tags are pinned to full commit SHAs, each resolved from the action's own repo with
+# `gh api repos/<owner>/<repo>/tags` and confirmed with `.../commits/<sha>`. Re-resolve them on
+# each template update.
+# The publish job puts the version straight on latest: the approved-hash check before it proves the
+# tarball, so no separate dist-tag move runs and the trusted publisher needs no dist-tag permission.
+# npm setup: the publish job installs npm 11.21.0 first, because trusted publishing needs npm 11.5.1 or later.
+# The build job refuses unless package.json version equals the tag without its leading v.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: preflight runs the check and build jobs only; release also publishes
+        type: choice
+        options:
+          - preflight
+          - release
+        default: preflight
+        required: false
+      artifact_sha256:
+        description: sha256 of the tarball the owner approved (needed only in release mode)
+        required: false
+      commit:
+        description: full 40-character commit this release is for (the record-start commit); the run fails if it is another commit
+        required: true
+
+permissions:
+  contents: read
+
+# Modes: a preflight (the default) runs the check and build jobs and prints the tarball hash; only a
+# dispatch with mode release reaches the publish job.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse unless the dispatched commit is this commit
+        env:
+          DISPATCHED: ${{ inputs.commit }}
+        run: |
+          case "$DISPATCHED" in
+            *[!0-9a-f]*|"") echo "refused: commit must be 40 lowercase hex characters"; exit 1 ;;
+          esac
+          [ "${#DISPATCHED}" -eq 40 ] || { echo "refused: commit must be 40 lowercase hex characters"; exit 1; }
+          [ "$DISPATCHED" = "$GITHUB_SHA" ] || { echo "refused: the workflow runs on another commit than the one dispatched"; exit 1; }
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Refuse unless the tag equals the package version
+        run: |
+          v=$(node -p 'require("./package.json").version')
+          [ "$v" = "${GITHUB_REF_NAME#v}" ] || { echo "refused: package.json version $v differs from the tag $GITHUB_REF_NAME"; exit 1; }
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Pack and hash
+        id: hash
+        run: |
+          mkdir -p dist
+          npm pack --ignore-scripts --pack-destination dist
+          f=$(ls dist/*.tgz)
+          h=$(sha256sum "$f" | cut -d' ' -f1)
+          echo "tarball sha256 $h"
+          echo "sha256=$h" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tarball
+          path: dist/*.tgz
+
+  publish:
+    needs: build
+    if: ${{ inputs.mode == 'release' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tarball
+          path: dist
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install npm 11.21.0 (trusted publishing needs 11.5.1 or later)
+        run: npm install -g npm@11.21.0
+      - name: Refuse unless the tarball is the approved one
+        env:
+          APPROVED: ${{ inputs.artifact_sha256 }}
+        run: |
+          f=$(ls dist/*.tgz)
+          h=$(sha256sum "$f" | cut -d' ' -f1)
+          if [ "$h" != "$APPROVED" ]; then echo "refused: tarball sha256 differs from the approved hash"; exit 1; fi
+      - name: Publish to latest with provenance
+        run: npm publish dist/*.tgz --provenance --access public
