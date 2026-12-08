@@ -1,7 +1,7 @@
 // Loads and checks Virama's settings. Every value has a default, so an empty file works.
 
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { writeAtomic } from "./record.mjs";
 
 export const MARK_MIN = 40;
 export const MARK_MAX = 95;
@@ -13,14 +13,14 @@ export const DEFAULTS = Object.freeze({
 	actSec: 10, // at most one step or resume this often, so each step's effect shows before the next
 	holdSec: 30, // how long a reading must hold before it counts
 	statePath: null, // pause record; null = <home>/.virama/paused.json
-	verdictPath: null, // optional "hot"/"cool" file; null = <home>/.virama/verdict
+	verdictPath: null, // the "hot"/"cool" file, written every check; null = <home>/.virama/verdict
 	logPath: null, // JSON-lines log of verdicts, actions and a reading a minute; null = <home>/.virama/log.jsonl
 	logMaxBytes: 5 * 1024 * 1024, // the log rotates to <logPath>.1 past this size
 	deadWorkCommand: null, // e.g. ["zclean", "--yes"]; run in step 1 when set
-	endOrphans: false, // step 1 ends bulk runs whose parent exited (adopted by launchd, not a launchd job)
+	endOrphans: false, // end bulk runs that lost their owner (launchd adopted them or a process above them), at step 1 and every actSec
 	orphanGraceSec: 120, // an orphaned run must be at least this old
 	orphanKillSec: 10, // an orphan still alive this long after the polite stop is force-ended
-	quitApps: [], // desktop app names quitted gracefully in step 2
+	quitApps: [], // desktop apps asked to quit in step 2
 	bulk: [], // regex sources: a process whose command matches starts a bulk run
 	neverTouch: [], // regex sources: a run whose tree holds a match is never lowered or paused
 	lowerOnly: ["(^|/)git( |$)"], // regex sources: a run holding a match is lowered, never paused
@@ -32,7 +32,7 @@ export const DEFAULTS = Object.freeze({
 	endLeftoverTests: true, // while hot on memory: end `node --test` runs whose Claude Code session has ended
 	endLeftoverTestsEverySec: 300, // how often that lever runs again while memory stays the hot cause
 	toolServerCopiesWarn: 6, // report a tool server program running in at least this many copies
-	endIdleToolServers: true, // while hot: end tool server copies over 10 minutes old that never connected
+	endIdleToolServers: true, // while hot: end idle tool server copies over 10 minutes old while another copy is connected
 	onHot: null, // e.g. ["/path/to/script"]: run when CPU or memory turns hot and the Mac was cold
 	onCPUHot: null, // run when CPU turns hot (at highMark for holdSec)
 	onRAMHot: null, // run when memory turns hot (pressure yellow or red for holdSec)
@@ -198,10 +198,7 @@ export function setSetting(path, key, value, opts) {
 	}
 	const next = { ...raw, [key]: value };
 	resolveConfig(next, opts);
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-	renameSync(tmp, path);
+	writeAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /**

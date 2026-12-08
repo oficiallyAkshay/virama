@@ -21,7 +21,10 @@ import { fileURLToPath } from "node:url";
 import { Actors } from "./actors.mjs";
 import { agentPath, jobNode, plist, readAgent } from "./agent.mjs";
 import { makeLogger } from "./daemon.mjs";
-import { readProcesses } from "./proc.mjs";
+import { isAlive, readProcesses } from "./proc.mjs";
+import { writeAtomic } from "./record.mjs";
+
+export { isAlive };
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const LIVE_WAIT_MS = 30_000;
@@ -41,16 +44,6 @@ export function isNewer(a, b) {
 	const [x, y] = [a, b].map((v) => String(v).split(/[-+]/)[0].split(".").map(Number));
 	for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
 	return false;
-}
-
-/** Is a process alive? A process of another user still counts. */
-export function isAlive(pid) {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (e) {
-		return e.code === "EPERM";
-	}
 }
 
 /** Run a program; never throws. `{ code, stdout, stderr }`. */
@@ -118,10 +111,7 @@ export function readUpdateJson(path) {
 /** Merge `patch` into update.json, written whole by one rename, so a reader never sees half a file. */
 export function writeUpdateJson(path, patch) {
 	const next = { ...readUpdateJson(path), ...patch };
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.tmp-${process.pid}`;
-	writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-	renameSync(tmp, path);
+	writeAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
 	return next;
 }
 

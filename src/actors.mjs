@@ -3,8 +3,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { basename } from "node:path";
-import { AGENT, endLeftoverTests, realLeftoverSys } from "./leftovers.mjs";
-import { label, runName } from "./names.mjs";
+import { AGENT, endLeftoverTests, mb, realLeftoverSys } from "./leftovers.mjs";
+import { label, mainProc, runName } from "./names.mjs";
 import { childMap, findRuns, matches, samePid, subtree } from "./proc.mjs";
 import { readRecord, updateRecord } from "./record.mjs";
 import { endIdleToolServers } from "./toolservers.mjs";
@@ -166,6 +166,13 @@ export class Actors {
 		return runName(run, { cwdOf: this.sys.cwdOf });
 	}
 
+	/** Names for many runs from one read of their working folders: one lsof a pass, not one a run. */
+	namer(runs) {
+		const pids = runs.map((r) => mainProc(r).pid);
+		const cwds = pids.length && this.sys.cwdOf ? this.sys.cwdOf(pids) : new Map();
+		return (run) => runName(run, { cwdOf: () => cwds });
+	}
+
 	/** Runs paused for an incident or by hand: the ones a cool-down brings back. */
 	incidentPaused() {
 		return this.paused().filter((e) => e.reason !== "cap");
@@ -176,8 +183,10 @@ export class Actors {
 		if (n === 2) return this.quitApps(cause);
 		if (n === 3) return this.lowerBulk(cause);
 		if (n === 4) {
-			this.lowerBulk(cause);
-			return this.pauseNewest(cause);
+			// One read of the process table serves both.
+			const procs = this.readProcesses();
+			this.lowerBulk(cause, procs);
+			return this.pauseNewest(cause, procs);
 		}
 	}
 
@@ -218,7 +227,8 @@ export class Actors {
 		const old = (p) => p.started > 0 && p.started <= cutoff;
 		const procs = this.readProcesses();
 		const byPid = new Map(procs.map((p) => [p.pid, p]));
-		const runs = findRuns(procs, this.cfg, process.pid, { cwdOf: this.sys.cwdOf }).filter((r) => !r.neverTouch);
+		// No working folders: whether a run may be paused does not matter to ending it.
+		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
 		// A tree that holds an agent session is live work, whoever started it: it is never ended.
 		const session = (q) => AGENT.test(label(q.command));
 		const found = runs.filter((r) => r.procs[0].ppid === 1 && !jobs.has(r.rootPid) && old(r) && !r.procs.some(session));
@@ -266,46 +276,45 @@ export class Actors {
 	}
 
 	endOrphans(cause, { quiet = false } = {}) {
-		{
-			const found = this.orphans();
-			const ended = [];
-			let forced = 0;
-			for (const r of found) {
-				// A process asked to stop at least orphanKillSec ago that is still here gets SIGKILL.
-				const late = r.procs.filter((p) => {
-					const t = this.termed.get(`${p.pid}@${p.startKey}`);
-					return t !== undefined && this.now() - t >= this.cfg.orphanKillSec * 1000;
-				});
-				const sig = late.length ? "SIGKILL" : "SIGTERM";
-				const targets = late.length ? late : r.procs;
-				if (late.length) forced++;
-				if (!this.cfg.dryRun) {
-					for (const p of [...targets].reverse()) {
-						this.sys.signal(p.pid, sig);
-						// A stopped process acts on a signal only once it runs again: wake a paused orphan.
-						this.sys.signal(p.pid, "SIGCONT");
-						if (sig === "SIGTERM") this.termed.set(`${p.pid}@${p.startKey}`, this.now());
-					}
+		const found = this.orphans();
+		const name = this.namer(found);
+		const ended = [];
+		let forced = 0;
+		for (const r of found) {
+			// A process asked to stop at least orphanKillSec ago that is still here gets SIGKILL.
+			const late = r.procs.filter((p) => {
+				const t = this.termed.get(`${p.pid}@${p.startKey}`);
+				return t !== undefined && this.now() - t >= this.cfg.orphanKillSec * 1000;
+			});
+			const sig = late.length ? "SIGKILL" : "SIGTERM";
+			const targets = late.length ? late : r.procs;
+			if (late.length) forced++;
+			if (!this.cfg.dryRun) {
+				for (const p of [...targets].reverse()) {
+					this.sys.signal(p.pid, sig);
+					// A stopped process acts on a signal only once it runs again: wake a paused orphan.
+					this.sys.signal(p.pid, "SIGCONT");
+					if (sig === "SIGTERM") this.termed.set(`${p.pid}@${p.startKey}`, this.now());
 				}
-				ended.push({ run: this.name(r), processes: targets.length, cpu: Math.round(r.cpu || 0), memMb: Math.round(r.procs.reduce((n, p) => n + (p.rssKb || 0), 0) / 1024) });
 			}
-			// One summary line per check; the runs list carries the detail.
-			if (ended.length) {
-				this.log({
-					action: "end-dead-work",
-					cause,
-					result: this.cfg.dryRun ? "dry-run: orphan" : forced ? "force-ended orphan that ignored the stop" : "ended orphan",
-					processes: ended.reduce((n, e) => n + e.processes, 0),
-					forced,
-					runs: ended,
-				});
-			}
-			if (found.length && !this.cfg.dryRun) {
-				const gone = new Set(found.map((r) => r.id));
-				updateRecord(this.cfg.statePath, (rec) => (rec.runs.some((e) => gone.has(e.id)) ? { runs: rec.runs.filter((e) => !gone.has(e.id)) } : null));
-			}
-			if (found.length === 0 && !quiet) this.log({ action: "end-dead-work", cause, result: "no orphaned bulk runs" });
+			ended.push({ run: name(r), processes: targets.length, cpu: Math.round(r.cpu || 0), memMb: mb(r.procs) });
 		}
+		// One summary line per check; the runs list carries the detail.
+		if (ended.length) {
+			this.log({
+				action: "end-dead-work",
+				cause,
+				result: this.cfg.dryRun ? "dry-run: orphan" : forced ? "force-ended orphan that ignored the stop" : "ended orphan",
+				processes: ended.reduce((n, e) => n + e.processes, 0),
+				forced,
+				runs: ended,
+			});
+		}
+		if (found.length && !this.cfg.dryRun) {
+			const gone = new Set(found.map((r) => r.id));
+			updateRecord(this.cfg.statePath, (rec) => (rec.runs.some((e) => gone.has(e.id)) ? { runs: rec.runs.filter((e) => !gone.has(e.id)) } : null));
+		}
+		if (found.length === 0 && !quiet) this.log({ action: "end-dead-work", cause, result: "no orphaned bulk runs" });
 	}
 
 	runDeadWork(cause, argv) {
@@ -352,25 +361,28 @@ export class Actors {
 		this.log({ action: "quit-apps", cause, result: this.cfg.dryRun ? "dry-run" : quit.length ? "quit" : "none running", quit, listed: apps.length, kept, failed });
 	}
 
-	lowerBulk(cause) {
-		const runs = findRuns(this.readProcesses(), this.cfg, process.pid, { cwdOf: this.sys.cwdOf }).filter((r) => !r.neverTouch);
-		const done = [];
+	lowerBulk(cause, procs = this.readProcesses()) {
+		// No working folders: every run but a never-touch one is lowered, pausable or not.
+		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
+		const acted = [];
 		for (const r of runs) {
 			const fresh = r.procs.filter((p) => !this.lowered.has(`${p.pid}@${p.startKey}`));
 			if (fresh.length === 0) continue;
 			if (!this.cfg.dryRun) this.sys.lower(fresh.map((p) => p.pid));
 			for (const p of fresh) this.lowered.add(`${p.pid}@${p.startKey}`);
-			done.push({ run: this.name(r), processes: fresh.length, cpu: Math.round(r.cpu || 0), memMb: Math.round(r.procs.reduce((n, p) => n + (p.rssKb || 0), 0) / 1024) });
+			acted.push({ r, processes: fresh.length });
 		}
+		const name = this.namer(acted.map((a) => a.r));
+		const done = acted.map(({ r, processes }) => ({ run: name(r), processes, cpu: Math.round(r.cpu || 0), memMb: mb(r.procs) }));
 		// One summary line per check; the runs list carries the detail.
 		if (done.length === 0) return this.log({ action: "lower-bulk", cause, result: "nothing new to lower" });
 		this.log({ action: "lower-bulk", cause, result: this.cfg.dryRun ? "dry-run" : "lowered", processes: done.reduce((n, d) => n + d.processes, 0), runs: done });
 	}
 
-	pauseNewest(cause) {
+	pauseNewest(cause, procs = this.readProcesses()) {
 		const record = readRecord(this.cfg.statePath);
 		const pausedIds = new Set(record.runs.map((r) => r.id));
-		const candidates = findRuns(this.readProcesses(), this.cfg, process.pid, { cwdOf: this.sys.cwdOf })
+		const candidates = findRuns(procs, this.cfg, process.pid, { cwdOf: this.sys.cwdOf })
 			.filter((r) => r.pausable && !pausedIds.has(r.id))
 			.sort((a, b) => b.started - a.started);
 		const run = candidates[0];
@@ -390,7 +402,7 @@ export class Actors {
 			pausedAt: new Date(this.now()).toISOString(),
 			...extra,
 			procs: run.procs.map((p) => ({ pid: p.pid, startKey: p.startKey })),
-			memMbAtPause: Math.round(run.procs.reduce((n, p) => n + (p.rssKb || 0), 0) / 1024),
+			memMbAtPause: mb(run.procs),
 			cpuAtPause: Math.round(run.cpu || 0),
 		};
 		// Record first: if Virama dies mid-pause, a restart still resumes this run.
@@ -423,7 +435,7 @@ export class Actors {
 	}
 
 	/**
-	 * The per-kind run cap, every check, whatever the verdict. Over the cap: pause the newest
+	 * The per-kind run cap, every actSec, whatever the verdict. Over the cap: pause the newest
 	 * pausable runs of that kind. Under it: resume the kind's oldest cap pause, one per check,
 	 * never while hot.
 	 */

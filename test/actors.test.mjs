@@ -563,3 +563,29 @@ test("the memory lever refuses any cause but memory, never overlaps, and logs it
 	assert.deepEqual(lines.map((l) => [l.action, l.result]), [["end-leftover-tests", "failed: boom"]]);
 	assert.equal(a.leversBusy, false);
 });
+
+test("step 4 reads the process table once for lowering and pausing, and names the lowered runs from one folder read", () => {
+	const { a, state } = setup();
+	let reads = 0;
+	const cwdCalls = [];
+	a.readProcesses = () => (reads++, table(state.rows));
+	a.sys.cwdOf = (pids) => (cwdCalls.push(pids), new Map());
+	a.step(3, "cpu");
+	assert.equal(cwdCalls.length, 1, "lowering asks for working folders once, for the names only");
+	assert.equal(reads, 1);
+	reads = 0;
+	a.lowered.clear();
+	a.step(4, "cpu");
+	// One read serves lowering and the pick; the pause's second pass reads again for children forked meanwhile.
+	assert.equal(reads, 2);
+});
+
+test("finding orphans asks for no working folders", () => {
+	const { a, cfg } = setup(world(), { endOrphans: true });
+	let cwdCalls = 0;
+	a.sys.cwdOf = () => (cwdCalls++, new Map());
+	a.sys.launchdPids = () => new Set();
+	a.orphans();
+	assert.equal(cwdCalls, 0);
+	assert.ok(cfg.endOrphans);
+});

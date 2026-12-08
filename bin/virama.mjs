@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// virama run | once | status | resume-all   [--config <file>] [--dry-run]
+// The virama command: USAGE below lists every command.
 
 import { Actors, label } from "../src/actors.mjs";
 import { ConfigError, configWatcher, DEFAULTS, loadConfig, parseValue, resolveConfig, setSetting } from "../src/config.mjs";
 import { maybeSendDaily, metricsStatus, send, setMetrics } from "../src/metrics.mjs";
 import { createDaemon, makeLogger } from "../src/daemon.mjs";
 import { findRuns, readProcesses } from "../src/proc.mjs";
-import { readRecord } from "../src/record.mjs";
+import { readLog, readRecord } from "../src/record.mjs";
 import { memoryPressure } from "../src/sensor.mjs";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,15 +144,7 @@ if (cmd === "run") {
 	const hours = Number(opt("--hours") ?? 24);
 	printHistory({ logPath: opt("--log") ?? cfg.logPath, since: opt("--since") ?? new Date(Date.now() - hours * 3600_000).toISOString(), trashPandaDir: cfg.trashPandaDir });
 } else if (cmd === "report") {
-	const file = opt("--log") ?? cfg.logPath;
-	const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => {
-		try {
-			return [JSON.parse(l)];
-		} catch {
-			return [];
-		}
-	});
-	console.log(summary(lines, { since: opt("--since") ?? null }));
+	console.log(summary(readLog(opt("--log") ?? cfg.logPath), { since: opt("--since") ?? null }));
 } else if (cmd === "install-agent") {
 	// The job runs the Node the settings name, else the one the saved job runs: never the Node of this command.
 	let node;

@@ -1,6 +1,7 @@
 // `virama history`: the step-in feed for a past window, printed once (no live view).
 
-import { readFileSync } from "node:fs";
+import { readLog } from "../record.mjs";
+import { readTrashPandaLive } from "../trash-panda.mjs";
 import { createFormatter } from "./format.mjs";
 
 const ANSI = { red: 31, green: 32, yellow: 33, magenta: 35, cyan: 36, gray: 90 };
@@ -27,29 +28,9 @@ export function historyLines(lines, { color = true, tz, trashPanda } = {}) {
 }
 
 export function printHistory({ logPath, since, trashPandaDir }) {
-	let lines = [];
 	// trash-panda's live file, read once: what its runs freed, for the cleanup lines.
-	let tp = null;
-	try {
-		tp = JSON.parse(readFileSync(`${trashPandaDir}/live.json`, "utf8"));
-	} catch {}
-	try {
-		// The rotated file first, so a window across a rotation reads whole.
-		const text = [`${logPath}.1`, logPath].map((f) => {
-			try {
-				return readFileSync(f, "utf8");
-			} catch {
-				return "";
-			}
-		}).join("");
-		lines = text.split("\n").flatMap((l) => {
-			try {
-				return l.trim() ? [JSON.parse(l)] : [];
-			} catch {
-				return [];
-			}
-		});
-	} catch {}
+	const tp = readTrashPandaLive(trashPandaDir);
+	const lines = readLog(logPath);
 	const out = historyLines(lines.filter((l) => !since || l.at >= since), { color: process.stdout.isTTY, trashPanda: () => tp });
 	console.log(out.length ? out.join("\n") : "no step-ins in this window");
 }

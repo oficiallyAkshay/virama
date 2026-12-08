@@ -28,7 +28,7 @@ Every second it reads CPU use and macOS's own memory pressure level, and it take
 3. **Lower bulk work**: lowest priority, on the efficiency cores.
 4. **Pause bulk work**: the newest run, whole, with every process under it.
 
-When CPU stays under the low mark (70% by default) for 30 seconds and memory is green, it resumes one paused run per check, oldest first.
+When CPU stays under the low mark (70% by default) for 30 seconds and memory is green, it resumes one paused run every `actSec`, oldest first.
 
 A paused process keeps its memory, so under memory pressure only steps 1 and 2 help, and the steps stop there.
 
@@ -54,7 +54,7 @@ Everything else is kept: a run you started yourself, one in tmux, one under a se
 
 Only the copy and the processes under it are stopped, never the session. The session loses that tool until it starts the server again. The check sees connections open at that moment, so a copy that connected earlier and closed the connection counts as idle. The log line `end-idle-tool-servers` gives the memory freed (`freedMemMb`). A dry run ends nothing; set `endIdleToolServers` to `false` to turn it off.
 
-**Per-kind run cap (opt-in).** Set `kindCaps` to map a bulk pattern to the most runs of that kind left running at once, e.g. `{"(^|/)claude plugin test( |$)": 1}`. A run's kind is the first bulk pattern it matches. Every check, hot or not, Virama pauses the newest extras of a kind over its cap, and resumes the oldest capped run, one per check, when the kind has room, never while hot. Never-touch and lower-only runs count toward the cap but are never paused.
+**Per-kind run cap (opt-in).** Set `kindCaps` to map a bulk pattern to the most runs of that kind left running at once, e.g. `{"(^|/)claude plugin test( |$)": 1}`. A run's kind is the first bulk pattern it matches. Every `actSec`, hot or not, Virama pauses the newest extras of a kind over its cap, and resumes the oldest capped run, one at a time, when the kind has room, never while hot. Never-touch and lower-only runs count toward the cap but are never paused.
 
 **Disk cleanups with trash-panda (opt-in).** Set `runTrashPanda` to `true` and Virama starts one trash-panda cleanup at a time: when free disk space is under trash-panda's low mark, when its schedule is due, and, with `trashPandaWhenMemoryHot` (on by default), a worktrees-only cleanup when memory pressure holds for the hold time (at once, then at most every 5 minutes). Hot CPU alone starts none. The marks, the schedule and both switches are read from trash-panda's own `~/.trash-panda/live.json`; Virama never copies or changes them. It starts the copy trash-panda's setup saved, else a copy in Virama's own `node_modules` when there is one, always with `run --by virama`, and after any start it waits at least 60 seconds before the next. While it runs, the always-on job writes `~/.trash-panda/in-charge.json` every check, so trash-panda's own triggers wait; when Virama stops or the setting is off, the signal goes old and they work again. A `deadWorkCommand` that would start trash-panda is skipped with a warning. Virama itself deletes nothing.
 
@@ -80,6 +80,7 @@ Only the copy and the processes under it are stopped, never the session. The ses
 virama watch                            # live screen: CPU, memory, disk, what Virama holds, each step-in and cleanup
 virama watch --history 3                # the same, with the last 3 hours first
 virama history --hours 24               # the step-ins of a past window, printed once
+virama report                           # the step-in count and the last step-in, from the log
 virama once --config virama.json        # what it sees now, and what it may do to each run
 virama run --config virama.json --dry-run   # watch only: log every step it would take
 virama run --config virama.json         # the always-on job
@@ -95,7 +96,7 @@ virama update                           # install the newest version in place of
 
 `virama watch` shows a Disk row (free space, with ticks at trash-panda's low and critical marks) while `runTrashPanda` is on, each cleanup with why it started and the space it freed, fseventsd's memory under a HOT line, and one line under the title when `~/.virama/update.json` names a newer version.
 
-`virama install-agent` writes the launchd job with the Node that `nodePath` names (else the one the saved job already runs; never the Node of the command itself) and links `virama` into `~/.local/bin`; `scripts/update-local.sh` installs this checkout to `~/.virama/app` and runs it. With no `--config`, every command uses `~/.virama/config.json` when it exists.
+`virama install-agent` writes the launchd job with the Node that `nodePath` names (else the one the saved job already runs; never the Node of the command itself) and links `virama` into `~/.local/bin`; `scripts/update-local.sh` copies this checkout's last commit, runs the tests on that copy, installs it to `~/.virama/app` and reloads the job, putting the old copy back when the new one does not start. With no `--config`, every command uses `~/.virama/config.json` when it exists.
 
 The always-on job reads its settings file again whenever it changes: no restart. A file with a bad value keeps the last good settings and logs why. `statePath`, `logPath` and `verdictPath` change at the next start. Turning `dryRun` on resumes every paused run first. `~/.virama/live.json` names the command that runs Virama, its settings file and its version.
 
@@ -140,7 +141,7 @@ A test run an editor agent starts in a terminal's foreground is lowered only, un
 | `endLeftoverTests` | `true` | while memory is the hot cause, end test runs whose session has ended |
 | `endLeftoverTestsEverySec` | `300` | how often that runs again while memory stays the cause; 60 or more |
 | `toolServerCopiesWarn` | `6` | report a tool server program running in at least this many copies; 2 or more |
-| `endIdleToolServers` | `true` | while hot, end tool server copies over 10 minutes old that never connected |
+| `endIdleToolServers` | `true` | while hot, end [idle tool server copies](#what-it-does) over 10 minutes old |
 | `onHot` | `null` | script run when CPU or memory turns hot and the Mac was cold |
 | `onCPUHot` | `null` | script run when CPU turns hot |
 | `onRAMHot` | `null` | script run when memory turns hot |

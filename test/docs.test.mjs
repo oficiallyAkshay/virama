@@ -49,3 +49,26 @@ test("the ideas note gives the real number of hot checks", () => {
 	assert.doesNotMatch(line, /needs 3 hot checks/);
 	assert.match(line, new RegExp(`needs ${checks} hot checks in a row`));
 });
+
+test("the local update script tests the copy it installs before it reloads the job, and reloads a changed job file", () => {
+	const s = read("scripts/update-local.sh");
+	const at = (needle) => {
+		const i = s.indexOf(needle);
+		assert.ok(i >= 0, `update-local.sh holds ${needle}`);
+		return i;
+	};
+	const tests = at('(cd "$tmp" && node --test');
+	assert.ok(tests > at("git archive HEAD"), "the tests run on the archived copy");
+	assert.ok(tests < at('mv "$tmp" "$app"'), "the tests run before the copy replaces the app");
+	assert.ok(tests < at('launchctl bootstrap "$domain" "$job"'), "the tests run before the reload");
+	assert.doesNotMatch(s, /kickstart/, "a kickstart does not read a rewritten job file");
+	assert.ok(at("fresh_since") < at('mv "$app.old" "$app"'), "a copy that does not start is put back");
+});
+
+test("the README gives the pace of resumes and of the cap as actSec, and lists virama report", () => {
+	const readme = read("README.md");
+	assert.doesNotMatch(readme, /one paused run per check|Every check, hot or not/);
+	assert.match(readme, /resumes one paused run every `actSec`/);
+	assert.match(readme, /^virama report +#/m);
+	assert.doesNotMatch(read("src/actors.mjs"), /cap, every check/);
+});
