@@ -73,15 +73,13 @@ end if`;
 			return names;
 		}
 	},
-	/** Ask an open app to quit, without waiting for it: a busy Mac makes each AppleScript call slow. */
-	quitApp(name) {
+	/**
+	 * Ask an open app to quit, without waiting for it: a busy Mac makes each AppleScript call slow. onExit gets the
+	 * helper's exit code later, so a quit that failed is still logged; a helper that cannot start never ends Virama.
+	 */
+	quitApp(name, onExit) {
 		const n = name.replace(/["\\]/g, "");
-		try {
-			spawn("osascript", ["-e", `tell application "${n}" to quit`], { stdio: "ignore", detached: true }).unref();
-			return "quit";
-		} catch {
-			return "failed";
-		}
+		return this.run(["osascript", "-e", `tell application "${n}" to quit`], { timeoutMs: 30_000, onExit }) ? "quit" : "failed";
 	},
 	/** Each pid's process group, from one ps call; an unreadable pid is left out (it then counts as kept). */
 	pgidOf(pids) {
@@ -315,12 +313,40 @@ export class Actors {
 			updateRecord(this.cfg.statePath, (rec) => (rec.runs.some((e) => gone.has(e.id)) ? { runs: rec.runs.filter((e) => !gone.has(e.id)) } : null));
 		}
 		if (found.length === 0 && !quiet) this.log({ action: "end-dead-work", cause, result: "no orphaned bulk runs" });
+		this.forceLate(cause, found);
+	}
+
+	/**
+	 * A process asked to stop that ignores it may no longer form a run (its root obeyed, and launchd adopted it):
+	 * it is force-ended on the same pace, so the incident that asked it to stop also ends it.
+	 */
+	forceLate(cause, found) {
+		if (this.termed.size === 0 || this.cfg.dryRun) return;
+		const seen = new Set(found.flatMap((r) => r.procs.map((p) => `${p.pid}@${p.startKey}`)));
+		const live = new Set();
+		const late = [];
+		for (const p of this.readProcesses()) {
+			const key = `${p.pid}@${p.startKey}`;
+			const t = this.termed.get(key);
+			if (t === undefined) continue;
+			live.add(key);
+			if (!seen.has(key) && this.now() - t >= this.cfg.orphanKillSec * 1000) late.push(p);
+		}
+		for (const key of this.termed.keys()) if (!live.has(key)) this.termed.delete(key);
+		if (late.length === 0) return;
+		for (const p of late) {
+			this.sys.signal(p.pid, "SIGKILL");
+			this.termed.delete(`${p.pid}@${p.startKey}`);
+		}
+		this.log({ action: "end-dead-work", cause, result: "force-ended orphan that ignored the stop", processes: late.length, forced: late.length, runs: late.map((p) => ({ run: label(p.command), processes: 1, cpu: Math.round(p.cpu || 0), memMb: Math.round((p.rssKb || 0) / 1024) })) });
 	}
 
 	runDeadWork(cause, argv) {
 		if (this.cfg.dryRun) return this.log({ action: "end-dead-work", cause, result: "dry-run", tool: basename(argv[0]) });
-		const ok = this.sys.run(argv);
-		this.log({ action: "end-dead-work", cause, tool: basename(argv[0]), result: ok ? "started" : "failed" });
+		const tool = basename(argv[0]);
+		// The exit comes later: a command that fails is logged then, and Virama goes on.
+		const ok = this.sys.run(argv, { onExit: (code) => code !== 0 && this.log({ action: "end-dead-work", cause, tool, result: `failed: ${code}` }) });
+		this.log({ action: "end-dead-work", cause, tool, result: ok ? "started" : "failed" });
 	}
 
 	/** One trash-panda cleanup, by its separate-process `run`; resolves to the logged result. */
@@ -353,7 +379,7 @@ export class Actors {
 				continue;
 			}
 			if (this.cfg.dryRun) continue;
-			const r = this.sys.quitApp(app);
+			const r = this.sys.quitApp(app, (code) => code !== 0 && this.log({ action: "quit-apps", cause, result: "failed", failed: [app], exitCode: code }));
 			if (r === "quit" || r === true) quit.push(app);
 			else if (r === "failed" || r === false) failed.push(app);
 		}
@@ -410,7 +436,8 @@ export class Actors {
 		for (const p of entry.procs) this.sys.signal(p.pid, "SIGSTOP");
 		// A child forked between the read and the stop: catch it with a second pass.
 		const again = findRuns(this.readProcesses(), this.cfg, process.pid, { cwdOf: this.sys.cwdOf }).find((r) => r.id === run.id);
-		if (again) {
+		// The rule is checked again first: a run that now holds git in a real repo or a never-touch process is not stopped further.
+		if (again?.pausable) {
 			const known = new Set(entry.procs.map((p) => `${p.pid}@${p.startKey}`));
 			const extraProcs = again.procs.filter((p) => !known.has(`${p.pid}@${p.startKey}`));
 			if (extraProcs.length) {
@@ -442,13 +469,12 @@ export class Actors {
 	capCheck({ hot = false } = {}) {
 		if (Object.keys(this.cfg.kindCaps).length === 0) return;
 		const procs = this.readProcesses();
-		const runs = findRuns(procs, this.cfg);
-		// A cap hold whose run has exited is forgotten on every check, so it never shows as waiting forever.
+		const runs = findRuns(procs, this.cfg, process.pid, { cwdOf: this.sys.cwdOf });
+		// A cap hold whose root has exited ends its wait on every check, so it never shows as waiting forever. Any of
+		// its processes still here are stopped: they run again before the entry leaves the record.
 		if (!this.cfg.dryRun) {
-			updateRecord(this.cfg.statePath, (rec) => {
-				const keep = rec.runs.filter((e) => e.reason !== "cap" || samePid(procs, e.rootPid, e.startKey));
-				return keep.length === rec.runs.length ? null : { runs: keep };
-			});
+			const ended = readRecord(this.cfg.statePath).runs.filter((e) => e.reason === "cap" && !samePid(procs, e.rootPid, e.startKey));
+			if (ended.length) this.resumeEntries(ended, "cap: run ended", procs);
 		}
 		for (const [kind, { cap, live, running }] of this.kindCounts(runs, readRecord(this.cfg.statePath))) {
 			if (running.length > cap) {
@@ -487,7 +513,8 @@ export class Actors {
 		if (mine.length === 0) return;
 		if (this.cfg.dryRun) return this.log({ action: "resume", why, result: "dry-run", paused: mine.length });
 		const procs = this.readProcesses();
-		const ordered = [...mine].sort((a, b) => Date.parse(a.pausedAt) - Date.parse(b.pausedAt));
+		// A run left stopped by the last resume goes after the others, so it never holds them back.
+		const ordered = [...mine].sort((a, b) => !!a.stillStopped - !!b.stillStopped || Date.parse(a.pausedAt) - Date.parse(b.pausedAt));
 		const todo = all ? ordered : ordered.slice(0, 1);
 		if (todo.length) this.resumeEntries(todo, why, procs);
 	}
@@ -505,13 +532,15 @@ export class Actors {
 			const mem = entry.memMbAtPause === undefined ? {} : { memMbAtPause: entry.memMbAtPause, memMbAtResume: Math.round(memKb / 1024) };
 			this.log({ action: "resume", why, run: entry.label, processes: sent, pausedSince: entry.pausedAt, ...mem, ...(entry.kind ? { kind: entry.kind } : {}) });
 		}
-		const done = new Set(todo.map((e) => e.id));
-		updateRecord(this.cfg.statePath, (rec) => ({ runs: rec.runs.filter((r) => !done.has(r.id)) }));
-		this.safetyCheck(todo);
+		// An entry leaves the record only once every process of it runs again: a stopped one waits for the next resume.
+		const stuck = this.safetyCheck(todo);
+		const done = new Set(todo.filter((e) => !stuck.has(e.id)).map((e) => e.id));
+		updateRecord(this.cfg.statePath, (rec) => ({ runs: rec.runs.filter((r) => !done.has(r.id)).map((r) => (stuck.has(r.id) ? { ...r, stillStopped: true } : r)) }));
 	}
 
-	/** After a resume, no process of those runs may still be stopped. */
+	/** After a resume, no process of those runs may still be stopped. Returns the ids of entries that still have one. */
 	safetyCheck(entries) {
+		const held = new Set();
 		const procs = this.readProcesses();
 		for (const entry of entries) {
 			const stuck = entry.procs.filter((p) => procs.some((q) => q.pid === p.pid && q.startKey === p.startKey && q.stat.startsWith("T")));
@@ -519,6 +548,7 @@ export class Actors {
 			for (const p of stuck) this.sys.signal(p.pid, "SIGCONT");
 			const after = this.readProcesses();
 			const still = stuck.filter((p) => after.some((q) => q.pid === p.pid && q.startKey === p.startKey && q.stat.startsWith("T")));
+			if (still.length) held.add(entry.id);
 			this.log({
 				action: "safety-check",
 				run: entry.label,
@@ -527,5 +557,6 @@ export class Actors {
 				alert: still.length > 0,
 			});
 		}
+		return held;
 	}
 }

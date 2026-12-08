@@ -145,10 +145,12 @@ test("one Virama at a time, and the pause record lock serialises writers", async
 	const { takeInstanceLock, updateRecord, readRecord } = await import("../src/record.mjs");
 	const dir = mkdtempSync(join(tmpdir(), "virama-lock-"));
 	const pidFile = join(dir, "virama.pid");
-	const release = takeInstanceLock(pidFile, 111, () => false);
+	// The holder is named by its number and its start time together.
+	const holderStart = (p) => ({ 111: "Mon Dec  7 08:00:00 2026", 222: "Mon Dec  7 08:30:00 2026" })[p] ?? null;
+	const release = takeInstanceLock(pidFile, 111, () => false, holderStart);
 	assert.ok(release);
-	assert.equal(takeInstanceLock(pidFile, 222, () => true), null, "a live holder keeps it");
-	assert.ok(takeInstanceLock(pidFile, 222, () => false), "a dead holder's lock is taken over");
+	assert.equal(takeInstanceLock(pidFile, 222, () => true, holderStart), null, "a live holder keeps it");
+	assert.ok(takeInstanceLock(pidFile, 222, () => false, holderStart), "a dead holder's lock is taken over");
 	// A reused number: a live process has the saved number but started at another time.
 	const starts = { 333: "Mon Dec  7 10:00:00 2026", 444: "Mon Dec  7 11:00:00 2026" };
 	const startOf = (p) => starts[p] ?? null;
@@ -179,4 +181,21 @@ test("the log reader reads the rotated file first and skips broken lines; files 
 	assert.deepEqual(readJson(join(dir, "sub", "x.json")), { a: 1 });
 	assert.deepEqual(readdirSync(join(dir, "sub")), ["x.json"], "no temp file is left");
 	assert.equal(readJson(join(dir, "missing.json")), null);
+});
+
+test("the running Virama is named by its number and start time together: a lock without a start time is taken over", async () => {
+	const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { takeInstanceLock } = await import("../src/record.mjs");
+	const dir = mkdtempSync(join(tmpdir(), "virama-lock-"));
+	const pidFile = join(dir, "virama.pid");
+	const startOf = (p) => ({ 555: "Mon Dec  7 09:00:00 2026", 666: "Mon Dec  7 10:00:00 2026" })[p] ?? null;
+	// After a crash, the old file holds only a number, and that number now belongs to another program.
+	writeFileSync(pidFile, "555\n");
+	assert.ok(takeInstanceLock(pidFile, 666, () => true, startOf), "a number alone names no live Virama");
+	assert.equal(readFileSync(pidFile, "utf8"), "666 Mon Dec  7 10:00:00 2026\n");
+	// A holder whose start time cannot be read now is not proven to be the Virama that wrote the file.
+	writeFileSync(pidFile, "555 Mon Dec  7 08:00:00 2026\n");
+	assert.ok(takeInstanceLock(pidFile, 666, () => true, () => null));
 });

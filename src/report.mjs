@@ -6,7 +6,7 @@ export function stepIns(lines) {
 	let cur = null;
 	for (const l of lines) {
 		if (l.action === "verdict" && l.verdict === "hot") {
-			cur = { start: l.at, cause: l.cause, cpuAtStart: l.cpu, pressureAtStart: l.pressure, ended: 0, lowered: 0, paused: 0, pausedProcs: 0, appsQuit: [], resumed: 0, vanished: 0 };
+			cur = { start: l.at, cause: l.cause, cpuAtStart: l.cpu, pressureAtStart: l.pressure, ended: 0, lowered: 0, paused: 0, pausedProcs: 0, appsQuit: [], restarts: 0, resumed: 0, vanished: 0 };
 			episodes.push(cur);
 			continue;
 		}
@@ -29,13 +29,17 @@ export function stepIns(lines) {
 		} else if (l.action === "quit-apps") {
 			// The current log names the apps in a `quit` list; older logs wrote one line per app.
 			if (Array.isArray(l.quit) && l.result === "quit") ep.appsQuit.push(...l.quit);
+			// A quit whose helper failed is logged later, on its own line: that app was not quit.
+			else if (l.result === "failed" && Array.isArray(l.failed)) ep.appsQuit = ep.appsQuit.filter((a) => !l.failed.includes(a));
 			else if (/asked to quit/.test(l.result ?? "")) ep.appsQuit.push(l.app);
+		} else if (l.action === "fseventsd-restart" && l.result === "restarted" && cur) {
+			ep.restarts += 1;
 		} else if (l.action === "resume" && /^cool|^start|^stop/.test(l.why ?? "")) {
 			if ((l.processes ?? 0) === 0) ep.vanished += 1;
 			else ep.resumed += 1;
 		}
 	}
-	return episodes.filter((e) => e.ended + e.lowered + e.paused + e.appsQuit.length > 0);
+	return episodes.filter((e) => e.ended + e.lowered + e.paused + e.appsQuit.length + e.restarts > 0);
 }
 
 const time = (iso, tz = "America/New_York") =>
@@ -52,6 +56,7 @@ export function summary(lines, { since = null, tz = "America/New_York" } = {}) {
 		last.lowered && `${last.lowered} lowered`,
 		last.paused && `${last.paused} runs paused (${last.pausedProcs} processes), ${last.resumed} resumed${last.vanished ? `, ${last.vanished} gone` : ""}`,
 		last.appsQuit.length && `quit ${last.appsQuit.join(", ")}`,
+		last.restarts && `restarted fseventsd${last.restarts > 1 ? ` ${last.restarts} times` : ""}`,
 	].filter(Boolean).join(", ");
 	const cpu = last.cpuAtEnd === undefined ? `CPU ${last.cpuAtStart}%` : `CPU ${last.cpuAtStart}% to ${last.cpuAtEnd}%`;
 	const mem = last.pressureAtEnd === undefined ? `memory ${pressure(last.pressureAtStart)}` : `memory ${pressure(last.pressureAtStart)} to ${pressure(last.pressureAtEnd)}`;

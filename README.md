@@ -84,7 +84,7 @@ virama report                           # the step-in count and the last step-in
 virama once --config virama.json        # what it sees now, and what it may do to each run
 virama run --config virama.json --dry-run   # watch only: log every step it would take
 virama run --config virama.json         # the always-on job
-virama status | lower | pause | resume | resume-all
+virama status | lower | pause | resume | resume-all   # status says when Virama is not running or memory pressure is unreadable
 virama config [<key> [<value>]]          # read or save a setting; the running job reloads it at its next check
 virama install-agent --config virama.json   # write the launchd job; you load it
 virama install-agent --fseventsd-restart    # also install the root rule for that restart (asks for your password once)
@@ -96,7 +96,7 @@ virama update                           # install the newest version in place of
 
 `virama watch` shows a Disk row (free space, with ticks at trash-panda's low and critical marks) while `runTrashPanda` is on, each cleanup with why it started and the space it freed, fseventsd's memory under a HOT line, and one line under the title when `~/.virama/update.json` names a newer version.
 
-`virama install-agent` writes the launchd job with the Node that `nodePath` names (else the one the saved job already runs; never the Node of the command itself) and links `virama` into `~/.local/bin`; `scripts/update-local.sh` copies this checkout's last commit, runs the tests on that copy, installs it to `~/.virama/app` and reloads the job, putting the old copy back when the new one does not start. With no `--config`, every command uses `~/.virama/config.json` when it exists.
+`virama install-agent` writes the launchd job with the Node that `nodePath` names (else the one the saved job already runs; never the Node of the command itself) and links `virama` into `~/.local/bin`; `scripts/update-local.sh` copies this checkout's last commit, runs the tests on that copy, installs it to `~/.virama/app` and reloads the job, putting the old copy back when the new one does not start. With no `--config`, every command uses `~/.virama/config.json` when it exists. An unknown flag is refused with the usage.
 
 The always-on job reads its settings file again whenever it changes: no restart. A file with a bad value keeps the last good settings and logs why. `statePath`, `logPath` and `verdictPath` change at the next start. Turning `dryRun` on resumes every paused run first. `~/.virama/live.json` names the command that runs Virama, its settings file and its version.
 

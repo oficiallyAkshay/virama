@@ -74,3 +74,19 @@ test("an episode that only quit apps is a step-in, read from the quit list the a
 	const dry = lines.map((l) => (l.action === "quit-apps" ? { ...l, result: "dry-run", quit: [] } : l));
 	assert.equal(stepIns(dry).length, 0);
 });
+
+test("the report counts today's app quits less the ones that failed, and fseventsd restarts", () => {
+	const lines = [
+		L("30:00.000", { action: "verdict", verdict: "hot", cpu: 40, pressure: 4, cause: "memory" }),
+		L("30:01.000", { action: "quit-apps", cause: "memory", result: "quit", quit: ["Slack", "Figma"], listed: 2, kept: [], failed: [] }),
+		L("30:02.000", { action: "quit-apps", cause: "memory", result: "failed", failed: ["Figma"], exitCode: 1 }),
+		L("30:40.000", { action: "verdict", verdict: "cool", cpu: 30, pressure: 1 }),
+		L("40:00.000", { action: "verdict", verdict: "hot", cpu: 40, pressure: 2, cause: "memory" }),
+		L("40:30.000", { action: "fseventsd-restart", result: "restarted", beforeMb: 900, afterMb: 20, limitMb: 500 }),
+		L("40:50.000", { action: "verdict", verdict: "cool", cpu: 30, pressure: 1 }),
+	];
+	const eps = stepIns(lines);
+	assert.deepEqual(eps[0].appsQuit, ["Slack"]);
+	assert.equal(eps.length, 2, "an episode where only the fseventsd restart acted is a step-in");
+	assert.match(summary(lines, { tz: "UTC" }), /restarted fseventsd/);
+});

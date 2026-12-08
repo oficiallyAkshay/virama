@@ -589,3 +589,103 @@ test("finding orphans asks for no working folders", () => {
 	assert.equal(cwdCalls, 0);
 	assert.ok(cfg.endOrphans);
 });
+
+test("a run whose processes stay stopped after a resume stays on the record, so the next resume tries again", () => {
+	const { a, state, cfg } = setup();
+	a.step(4, "cpu");
+	state.stickStopped = new Set([302]);
+	a.resume();
+	assert.deepEqual(readRecord(cfg.statePath).runs.map((e) => e.rootPid), [301], "still stopped: still on the record");
+	state.stickStopped.clear();
+	a.resume();
+	assert.equal(readRecord(cfg.statePath).runs.length, 0, "every process runs again: the entry goes");
+});
+
+test("a cap hold whose root exited while its children live is resumed, never forgotten stopped", () => {
+	const { a, state, signals, cfg } = setup(pluginWorld(), { kindCaps: { [PLUGIN]: 1 } });
+	a.capCheck();
+	state.rows = state.rows.filter((r) => r[0] !== 320); // the held root was killed; its child 321 is still stopped
+	signals.length = 0;
+	a.capCheck({ hot: true });
+	assert.ok(signals.some(([p, s]) => p === 321 && s === "SIGCONT"), "the stopped child runs again");
+	assert.deepEqual(readRecord(cfg.statePath).runs.map((e) => e.rootPid), [310]);
+});
+
+test("an orphan child that outlives its root's polite stop is force-ended by the next sweep of the same incident", () => {
+	const rows = [
+		[700, 1, "S", T1, "node --test orphan"],
+		[701, 700, "S", T1, "node /repo/worker.mjs"],
+	];
+	const { a, state, signals } = setup(rows, { endOrphans: true });
+	a.sys.launchdPids = () => new Set();
+	let t = Date.parse(T3);
+	a.now = () => t;
+	a.step(1, "memory");
+	// The root obeys the stop; the child ignores it and launchd adopts it. It matches no bulk pattern.
+	state.rows = [[701, 1, "S", T1, "node /repo/worker.mjs"]];
+	t += 15_000;
+	a.orphanSweep();
+	assert.deepEqual(signals.filter(([, s]) => s === "SIGKILL"), [[701, "SIGKILL"]]);
+});
+
+test("a failed cleanup command and a failed app quit are logged as failed", () => {
+	const { a, lines } = setup(world(), { deadWorkCommand: ["/bin/zclean", "--yes"], quitApps: ["Slack"] });
+	a.sys.run = (argv, { onExit } = {}) => (onExit?.(1), true);
+	a.sys.openApps = (names) => names;
+	a.sys.quitApp = (name, onExit) => (onExit?.(1), "quit");
+	a.step(1, "memory");
+	assert.ok(lines.some((l) => l.action === "end-dead-work" && l.tool === "zclean" && l.result === "failed: 1"), JSON.stringify(lines));
+	a.step(2, "memory");
+	assert.ok(lines.some((l) => l.action === "quit-apps" && l.result === "failed" && l.failed?.[0] === "Slack"), JSON.stringify(lines));
+});
+
+test("an app quit whose helper cannot start is a failure, and Virama keeps running", () => {
+	const script = `import { realSys } from ${JSON.stringify(new URL("../src/actors.mjs", import.meta.url).href)};
+process.env.PATH = "/nonexistent";
+realSys.quitApp("Nothing", (code) => { console.log("exit " + code); });
+setTimeout(() => console.log("still running"), 300);`;
+	const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env: { PATH: "/nonexistent" }, timeout: 10_000 });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /exit error/);
+	assert.match(r.stdout, /still running/);
+});
+
+test("the cap reads git folders as the steps do: git in a temp folder does not stop a cap pause", () => {
+	const rows = [
+		[100, 1, "S", T1, "/Applications/Claude.app/Contents/MacOS/claude --output-format stream-json"],
+		[800, 100, "S", T1, "node --test one"],
+		[801, 800, "S", T1, "/usr/bin/git init"],
+		[810, 100, "S", T2, "node --test two"],
+		[811, 810, "S", T2, "/usr/bin/git init"],
+	];
+	const { a, signals } = setup(rows, { kindCaps: { "^node --test": 1 } });
+	a.sys.cwdOf = (pids) => new Map(pids.map((p) => [p, "/private/tmp/fixture-repo"]));
+	a.capCheck();
+	assert.deepEqual(stops(signals), [810, 811]);
+});
+
+test("the second pass checks the rule again: a git started in a real repo between the reads is never stopped", () => {
+	const { a, state, signals } = setup();
+	a.sys.cwdOf = (pids) => new Map(pids.map((p) => [p, "/home/u/code/app"]));
+	let reads = 0;
+	a.readProcesses = () => {
+		reads++;
+		// After the first stop, the plugin run has started git in a real repo.
+		if (reads > 2) return table([...state.rows, [304, 301, "S", T3, "/usr/bin/git commit -m x"]]);
+		return table(state.rows);
+	};
+	a.step(4, "cpu");
+	assert.ok(stops(signals).includes(301), "the run was paused");
+	assert.ok(!stops(signals).includes(304), "the git that holds a lock is never stopped");
+});
+
+test("a run left stopped by a resume never holds back the next resume of another run", () => {
+	const { a, state, signals } = setup();
+	a.step(4, "cpu"); // plugin run 301, paused first
+	a.step(4, "cpu"); // node --test run 201
+	state.stickStopped = new Set([302]);
+	a.resume(); // 301 stays stopped
+	signals.length = 0;
+	a.resume();
+	assert.ok(signals.some(([p, s]) => p === 201 && s === "SIGCONT"), "the other run comes back next");
+});

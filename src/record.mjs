@@ -104,8 +104,8 @@ export function processStart(pid) {
 
 /**
  * One Virama per Mac: a pid file that holds the holder's number and start time. The holder keeps
- * the lock only while a live process has that number and that start time, so a number the system
- * gave to another program later never keeps Virama down. Returns null when taken, else a release function.
+ * the lock only while a live process has that number and that start time, read together, so a number the
+ * system gave to another program later never keeps Virama down. Returns null when taken, else a release function.
  */
 export function takeInstanceLock(path, pid = process.pid, isAlive = alive, startOf = processStart) {
 	mkdirSync(dirname(path), { recursive: true });
@@ -113,12 +113,8 @@ export function takeInstanceLock(path, pid = process.pid, isAlive = alive, start
 		const [num, ...rest] = readFileSync(path, "utf8").trim().split(" ");
 		const held = Number(num);
 		const savedStart = rest.join(" ");
-		if (held && held !== pid && isAlive(held)) {
-			const liveStart = savedStart ? startOf(held) : null;
-			// A file without a start time is from an older Virama: its live holder keeps it.
-			// An unreadable start time keeps it too; only a different start time is a reused number.
-			if (!savedStart || !liveStart || liveStart === savedStart) return null;
-		}
+		// A file without a start time, or a holder whose start time cannot be read, names no proven Virama.
+		if (held && held !== pid && savedStart && isAlive(held) && startOf(held) === savedStart) return null;
 	} catch {}
 	const ownStart = startOf(pid);
 	writeFileSync(path, `${pid}${ownStart ? ` ${ownStart}` : ""}\n`);
