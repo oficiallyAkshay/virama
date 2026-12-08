@@ -1,6 +1,7 @@
 // Reads the process table and groups it into runs: one bulk command and everything under it.
 
 import { execFileSync } from "node:child_process";
+import { splitExe } from "./names.mjs";
 
 const PS_ARGS = ["-axww", "-o", "pid=,ppid=,stat=,pcpu=,rss=,lstart=,command="];
 // lstart looks like "Wed Nov 25 21:19:03 2026" (5 fields).
@@ -31,6 +32,16 @@ export function readProcesses() {
 	return parsePs(execFileSync("ps", PS_ARGS, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
 }
 
+/** Is a process alive? A process of another user still counts. */
+export function isAlive(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return e.code === "EPERM";
+	}
+}
+
 export function childMap(procs) {
 	const kids = new Map();
 	for (const p of procs) {
@@ -55,22 +66,21 @@ export function subtree(root, kids) {
 	return out;
 }
 
-import { splitExe } from "./names.mjs";
-
 const programPart = (cmd) => splitExe(cmd).slice(0, 2).join(" ");
 const matchOne = (re, cmd) => re.test(re.programOnly ? programPart(cmd) : cmd);
 export const matches = (res, cmd) => res.some((re) => matchOne(re, cmd));
 
-/**
- * Find bulk runs. A run's root is a process whose command matches a bulk pattern while no
- * ancestor does. Each run lists its whole tree and the flags that limit what may be done to it.
- */
 const TEMP_DIRS = [/^\/private\/var\/folders\//, /^\/var\/folders\//, /^\/private\/tmp\//, /^\/tmp\//];
 
 /**
+ * Find bulk runs. A run's root is a process whose command matches a bulk pattern while no
+ * ancestor does. Each run lists its whole tree and the flags that limit what may be done to it.
  * `cwdOf(pids)` (optional) maps pids to working folders. A lower-only match (git) whose folder is a
  * temp folder holds no lock anyone else needs, so it does not stop a pause; test suites run git there.
+ * Without `cwdOf`, every lower-only match counts, which is enough where `pausable` is not read.
  */
+const defaultIsAlive = isAlive;
+
 export function findRuns(procs, cfg, selfPid = process.pid, { cwdOf, isAlive } = {}) {
 	const byPid = new Map(procs.map((p) => [p.pid, p]));
 	const kids = childMap(procs);
@@ -96,17 +106,9 @@ export function findRuns(procs, cfg, selfPid = process.pid, { cwdOf, isAlive } =
 			const cwd = cwdOf(lockers.map((q) => q.pid));
 			// A git process that already exited holds no lock. An unreadable folder of a live one
 			// counts as a real lock: fail safe.
-			const alive = (pid) => {
-				try {
-					process.kill(pid, 0);
-					return true;
-				} catch (e) {
-					return e.code === "EPERM";
-				}
-			};
 			lowerOnly = lockers.some((q) => {
 				const dir = cwd.get(q.pid);
-				if (dir === undefined) return (isAlive ?? alive)(q.pid);
+				if (dir === undefined) return (isAlive ?? defaultIsAlive)(q.pid);
 				return !TEMP_DIRS.some((re) => re.test(`${dir}/`));
 			});
 		}
