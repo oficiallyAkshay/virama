@@ -344,6 +344,8 @@ export function createDaemon(initial, deps = {}) {
 		};
 		process.on("SIGTERM", () => stop("SIGTERM"));
 		process.on("SIGINT", () => stop("SIGINT"));
+		// A closed terminal sends a hangup, which would end Virama with runs still stopped.
+		process.on("SIGHUP", () => stop("SIGHUP"));
 		return { check, stop: () => stop("api") };
 	}
 

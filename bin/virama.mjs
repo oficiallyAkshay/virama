@@ -15,6 +15,7 @@ import { agentPath, installSpotlight, installSudoers, jobNode, readAgent, writeA
 import { summary } from "../src/report.mjs";
 import { maybeAutoUpdate, showNotice, update } from "../src/update.mjs";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|resume|resume-all|config|install-agent|update> [--config <file>] [--dry-run]
   run         keep checking every interval (the always-on job)
@@ -34,15 +35,36 @@ const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|r
   update      install the newest version from npm in place of the one the launchd job runs, and restart it`;
 
 const args = process.argv.slice(2);
+// Node's strict parser: an unknown or misspelt flag is refused, never ignored.
+let flags;
+let words;
+try {
+	({ values: flags, positionals: words } = parseArgs({
+		args,
+		strict: true,
+		allowPositionals: true,
+		options: {
+			config: { type: "string" },
+			"dry-run": { type: "boolean" },
+			log: { type: "string" },
+			since: { type: "string" },
+			hours: { type: "string" },
+			history: { type: "boolean" }, // `watch --history [hours]`: the hours are the next word
+			auto: { type: "boolean" },
+			"fseventsd-restart": { type: "boolean" },
+			"spotlight-exclusions": { type: "boolean" },
+		},
+	}));
+} catch (e) {
+	console.error(`virama: ${e.message}\n${USAGE}`);
+	process.exit(2);
+}
 // watch and history start on a clean screen (and clear the scrollback), so earlier output does not mix in.
 const clearScreen = () => {
 	if (process.stdout.isTTY) process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
 };
-const cmd = args[0];
-const opt = (name) => {
-	const i = args.indexOf(name);
-	return i >= 0 ? args[i + 1] : undefined;
-};
+const cmd = words[0];
+const opt = (name) => flags[name.slice(2)];
 
 const home = `${process.env.HOME}/.virama/config.json`;
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -53,7 +75,7 @@ try {
 	const configPath = opt("--config") ?? (existsSync(home) ? home : undefined);
 	// `virama config` may be the first writer of the file it names.
 	cfg = loadConfig(cmd === "config" && configPath && !existsSync(configPath) ? undefined : configPath);
-	if (args.includes("--dry-run")) cfg = resolveConfig({ ...rawOf(configPath), dryRun: true });
+	if (flags["dry-run"]) cfg = resolveConfig({ ...rawOf(configPath), dryRun: true });
 } catch (e) {
 	if (e instanceof ConfigError) {
 		console.error(`virama: ${e.message}`);
@@ -73,15 +95,14 @@ if (cmd === "run") {
 	createDaemon(cfg, {
 		autoUpdate: (live) => maybeAutoUpdate({ cfg: live, args: configArgs }),
 		metrics: (live) => maybeSendDaily({ cfg: live, args: configArgs }),
-		reloadConfig: configWatcher(configPath, args.includes("--dry-run") ? { dryRun: true } : {}),
+		reloadConfig: configWatcher(configPath, flags["dry-run"] ? { dryRun: true } : {}),
 		command: [process.execPath, fileURLToPath(import.meta.url)],
 		configPath,
 		version,
 	}).start();
 } else if (cmd === "config") {
 	const path = resolvePath(opt("--config") ?? home);
-	const words = args.slice(1).filter((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--config");
-	const [key, value] = words;
+	const [, key, value] = words;
 	try {
 		if (key !== undefined && !Object.hasOwn(DEFAULTS, key)) throw new ConfigError(`unknown setting ${key}`);
 		if (key === undefined) {
@@ -104,7 +125,7 @@ if (cmd === "run") {
 	// The internal sender: it reads the setting again, sends once and ends.
 	await send({ configPath: opt("--config") ?? home, version });
 } else if (cmd === "update") {
-	process.exitCode = await update({ cfg, auto: args.includes("--auto") });
+	process.exitCode = await update({ cfg, auto: !!flags.auto });
 } else if (cmd === "once") {
 	const runs = findRuns(readProcesses(), cfg);
 	for (const r of runs) {
@@ -113,13 +134,22 @@ if (cmd === "run") {
 	}
 	if (runs.length === 0) console.log("no bulk runs");
 } else if (cmd === "status") {
+	// Virama writes its live file every check, in a dry run too: an old or missing one means it is not running,
+	// and its last verdict file is then no verdict at all.
+	let live = null;
+	try {
+		live = JSON.parse(readFileSync(cfg.livePath, "utf8"));
+	} catch {}
+	const running = live && Date.now() - Date.parse(live.at) < Math.max(5000, cfg.intervalSec * 3000);
 	let verdict = "unknown";
 	try {
 		verdict = readFileSync(cfg.verdictPath, "utf8").trim();
 	} catch {}
 	const paused = readRecord(cfg.statePath).runs;
-	console.log(`verdict: ${verdict}`);
-	console.log(`memory pressure: ${memoryPressure().level}`);
+	const p = memoryPressure();
+	if (!running) console.log("Virama is not running");
+	console.log(`verdict: ${running ? (live.verdict ?? verdict) : "unknown (not running)"}`);
+	console.log(`memory pressure: ${p.ok ? { 1: "green", 2: "yellow", 4: "red" }[p.level] : "unreadable"}`);
 	console.log(`paused runs: ${paused.length}`);
 	for (const r of paused) console.log(`  ${r.label} (${r.procs.length} processes) since ${r.pausedAt}`);
 } else if (cmd === "resume-all") {
@@ -134,9 +164,8 @@ if (cmd === "run") {
 	// React's production build: the development build does extra checks on every redraw and costs CPU.
 	process.env.NODE_ENV ??= "production";
 	const { watch } = await import("../src/tui/watch.mjs");
-	const i = args.indexOf("--history");
-	const hours = i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? Number(args[i + 1]) : 2;
-	const replayFrom = i >= 0 ? (opt("--since") ?? new Date(Date.now() - hours * 3600_000).toISOString()) : new Date().toISOString();
+	const hours = flags.history && words[1] !== undefined ? Number(words[1]) : 2;
+	const replayFrom = flags.history ? (opt("--since") ?? new Date(Date.now() - hours * 3600_000).toISOString()) : new Date().toISOString();
 	watch({ cfg, logPath: opt("--log") ?? cfg.logPath, replayFrom });
 } else if (cmd === "history") {
 	const { printHistory } = await import("../src/tui/history.mjs");
@@ -158,12 +187,12 @@ if (cmd === "run") {
 	console.log(`wrote ${path}\nlog: ${cfg.logPath} (crash output: ${logPath})\nlinked ${command.link}, so \`virama watch\` works from any terminal`);
 	if (!command.onPath) console.log(`add ${command.link.replace(/\/virama$/, "")} to your PATH to use it`);
 	console.log(`load it with: launchctl bootstrap gui/$(id -u) ${path}`);
-	if (args.includes("--fseventsd-restart")) {
+	if (flags["fseventsd-restart"]) {
 		// The one step that asks for the person's password: the root rule for the fseventsd restart, and nothing else.
 		const { path: rule } = installSudoers({ dir: mkdtempSync(join(tmpdir(), "virama-")) });
 		console.log(`wrote ${rule}: Virama may restart fseventsd, and only that, as root`);
 	}
-	if (args.includes("--spotlight-exclusions")) {
+	if (flags["spotlight-exclusions"]) {
 		const { path: rule } = installSpotlight({ dir: mkdtempSync(join(tmpdir(), "virama-")) });
 		console.log(`wrote ${rule}: Virama may add folders to Spotlight's exclusions, and only that, as root`);
 	}
@@ -172,4 +201,4 @@ if (cmd === "run") {
 	process.exit(cmd ? 2 : 0);
 }
 // Last after a command a person runs in a terminal; silent for run, watch and update, and never waited for.
-await showNotice({ argv: args, updatePath: cfg.updatePath });
+await showNotice({ argv: words, updatePath: cfg.updatePath });

@@ -323,3 +323,20 @@ test("the hot report marks which programs are bulk work", () => {
 	const r = hotReport([p(1000, "npm test", 50), p(1001, "claude", 20)], cfg);
 	assert.deepEqual(r.topPrograms.map((e) => [e.program, e.bulk ?? false]), [["npm", true], ["claude", false]]);
 });
+
+test("a hangup resumes every paused run before Virama ends, as a stop does", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const dir = scratch();
+	const exits = [];
+	const d = daemonWith(dir, [], { takeLock: () => () => {}, exit: (code) => exits.push(code) });
+	const before = ["SIGTERM", "SIGINT", "SIGHUP", "exit"].map((e) => [e, process.listeners(e)]);
+	d.daemon.start();
+	try {
+		process.emit("SIGHUP", "SIGHUP");
+		assert.ok(d.resumed.includes("stop: SIGHUP"), JSON.stringify(d.resumed));
+		assert.deepEqual(exits, [0]);
+	} finally {
+		for (const [event, kept] of before) for (const l of process.listeners(event)) if (!kept.includes(l)) process.removeListener(event, l);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

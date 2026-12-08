@@ -136,3 +136,21 @@ test("watch starts on the default log", () => {
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(r.stderr, "");
 });
+
+test("status says Virama is not running and memory pressure is unreadable when it cannot read either", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/verdict`, "hot\n");
+	writeFileSync(`${h}/.virama/live.json`, `${JSON.stringify({ at: "2020-01-01T00:00:00.000Z", verdict: "hot" })}\n`);
+	const r = run(h, ["status"], [], { PATH: "/nonexistent" });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /Virama is not running/);
+	assert.match(r.stdout, /memory pressure: unreadable/);
+});
+
+test("an unknown flag is refused with the usage", () => {
+	const h = home();
+	const r = run(h, ["once", "--dryrun"]);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /--dryrun/);
+	assert.match(r.stderr, /usage: virama/);
+});
