@@ -3,8 +3,6 @@
 // Pressure levels follow macOS kern.memorystatus_vm_pressure_level: 1 normal (green),
 // 2 warning (yellow), 4 critical (red).
 
-export const STEPS = Object.freeze({ 1: "end-dead-work", 2: "quit-apps", 3: "lower-bulk", 4: "pause-bulk" });
-
 export function initialState() {
 	return { verdict: "cool", step: 0, hotStreak: 0, coolStreak: 0, cause: null };
 }

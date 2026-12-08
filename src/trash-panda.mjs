@@ -1,21 +1,15 @@
 // Running trash-panda: which copy to start, when a cleanup is due, and the signal that Virama is in charge.
 // Its marks, schedule and switches are read from trash-panda's own live file, never copied into Virama's settings.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { writeLive } from "./record.mjs";
+import { readJson, writeLive } from "./record.mjs";
 
 export const RETRY_MS = 60_000; // after any start, refused or not, the next waits this long
 export const MEMORY_EVERY_MS = 5 * 60_000; // hot memory starts a cleanup at once, then at most this often
 const RUNNING_FRESH_MS = 10 * 60_000; // a "running" live file older than this is a run that died, not one in progress
 
-export function readTrashPandaLive(dir) {
-	try {
-		return JSON.parse(readFileSync(`${dir}/live.json`, "utf8"));
-	} catch {
-		return null;
-	}
-}
+export const readTrashPandaLive = (dir) => readJson(`${dir}/live.json`);
 
 /** The exact copy in Virama's own node_modules, or null when the package is not installed. */
 export function ownTrashPandaScript() {

@@ -7,7 +7,7 @@ import { decide, initialState } from "./engine.mjs";
 import { createFseventsd } from "./fseventsd.mjs";
 import { createHooks } from "./hooks.mjs";
 import { memoryReading, readTop } from "./memreader.mjs";
-import { runName } from "./names.mjs";
+import { mainProc, runName } from "./names.mjs";
 import { findRuns, readProcesses } from "./proc.mjs";
 import { createSpotlight, EVERY_MS as SPOTLIGHT_EVERY_MS } from "./spotlight.mjs";
 import { takeInstanceLock, writeLive, writeVerdict } from "./record.mjs";
@@ -46,12 +46,13 @@ export function makeLogger(cfg, out = process.stdout) {
  * `latest` is the minute's memory reading: fseventsd's size and the tool servers in many copies.
  */
 export function hotReport(procs, cfg, top = 5, latest = null, cwdOf = undefined) {
-	const bulkRuns = findRuns(procs, cfg)
-		.sort((a, b) => b.cpu - a.cpu)
-		.slice(0, top)
-		.map((r) => ({ run: runName(r, { cwdOf }), cpu: Math.round(r.cpu), processes: r.pids.length }));
+	const runs = findRuns(procs, cfg);
+	const topRuns = [...runs].sort((a, b) => b.cpu - a.cpu).slice(0, top);
+	// One read of the working folders names every listed run.
+	const cwds = cwdOf && topRuns.length ? cwdOf(topRuns.map((r) => mainProc(r).pid)) : new Map();
+	const bulkRuns = topRuns.map((r) => ({ run: runName(r, { cwdOf: () => cwds }), cpu: Math.round(r.cpu), processes: r.pids.length }));
 	// A program with a process inside a bulk run is bulk work; the rest Virama never touches.
-	const inRuns = new Set(findRuns(procs, cfg).flatMap((r) => r.pids));
+	const inRuns = new Set(runs.flatMap((r) => r.pids));
 	const byProgram = new Map();
 	for (const p of procs) {
 		const k = label(p.command);
@@ -295,7 +296,7 @@ export function createDaemon(initial, deps = {}) {
 		// The per-kind cap keeps its own once-per-actSec pace, whatever the verdict.
 		if (mono() - lastCapAt >= cfg.actSec * 1000) {
 			lastCapAt = mono();
-			actors.capCheck({ hot: state.verdict === "hot", cpu });
+			actors.capCheck({ hot: state.verdict === "hot" });
 			// Orphans on the same pace, between incidents too: a push check that exits mid-run leaves its pool spawning tests.
 			if (cfg.endOrphans) actors.orphanSweep?.();
 		}

@@ -163,3 +163,20 @@ test("one Virama at a time, and the pause record lock serialises writers", async
 	assert.ok(!existsSync(`${rec}.lock`), "the lock is released");
 	writeFileSync(pidFile, "1\n");
 });
+
+test("the log reader reads the rotated file first and skips broken lines; files are written whole", async () => {
+	const { mkdtempSync, writeFileSync, readdirSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { readJson, readLog, writeAtomic } = await import("../src/record.mjs");
+	const dir = mkdtempSync(join(tmpdir(), "virama-log-"));
+	const log = join(dir, "log.jsonl");
+	assert.deepEqual(readLog(log), [], "no log is no lines");
+	writeFileSync(`${log}.1`, '{"at":"1"}\nnot json\n');
+	writeFileSync(log, '\n{"at":"2"}\n{"at":');
+	assert.deepEqual(readLog(log).map((l) => l.at), ["1", "2"]);
+	writeAtomic(join(dir, "sub", "x.json"), '{"a":1}\n');
+	assert.deepEqual(readJson(join(dir, "sub", "x.json")), { a: 1 });
+	assert.deepEqual(readdirSync(join(dir, "sub")), ["x.json"], "no temp file is left");
+	assert.equal(readJson(join(dir, "missing.json")), null);
+});

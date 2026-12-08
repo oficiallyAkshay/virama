@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, setSetting } from "./config.mjs";
+import { readLog } from "./record.mjs";
 
 export const ENDPOINT = "https://us.i.posthog.com/i/v0/e/";
 // PostHog's public, write-only project key: anyone may read it, and it can only add events.
@@ -75,24 +76,7 @@ export function metricsStatus(configPath, opts) {
 }
 
 /** The log lines of the last day, from the log and its rotated copy. */
-function lastDay(cfg, now) {
-	return [`${cfg.logPath}.1`, cfg.logPath].flatMap((file) => {
-		let text;
-		try {
-			text = readFileSync(file, "utf8");
-		} catch {
-			return [];
-		}
-		return text.split("\n").flatMap((l) => {
-			try {
-				const line = JSON.parse(l);
-				return Date.parse(line.at) >= now - DAY_MS ? [line] : [];
-			} catch {
-				return [];
-			}
-		});
-	});
-}
+const lastDay = (cfg, now) => readLog(cfg.logPath).filter((l) => Date.parse(l.at) >= now - DAY_MS);
 
 /** What the daily report says: counts from the log, switches from the settings. */
 export function dailyFacts({ cfg, now = Date.now(), version, execImpl = execFileSync, appDirs = ["/Applications", join(homedir(), "Applications")] }) {

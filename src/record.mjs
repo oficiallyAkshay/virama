@@ -1,8 +1,50 @@
-// The pause record: written before every pause, so a restart can resume everything.
+// Virama's files: the pause record (written before every pause, so a restart can resume everything), the
+// verdict and live files, the action log's reader, and the one-Virama lock.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { isAlive as alive } from "./proc.mjs";
+
+/** Write a whole file by one rename, so a reader never sees half of it. */
+export function writeAtomic(path, text) {
+	mkdirSync(dirname(path), { recursive: true });
+	const tmp = `${path}.${process.pid}.tmp`;
+	writeFileSync(tmp, text);
+	renameSync(tmp, path); // atomic on one volume
+}
+
+/** A JSON file's value, or null when it is missing or broken. */
+export function readJson(path) {
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+/** The action log's lines as objects; a line that does not parse is skipped. */
+export function parseLog(text) {
+	return text.split("\n").flatMap((l) => {
+		if (!l.trim()) return [];
+		try {
+			return [JSON.parse(l)];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/** The whole action log, the rotated file first, so a window across a rotation reads whole. */
+export function readLog(path) {
+	return [`${path}.1`, path].flatMap((f) => {
+		try {
+			return parseLog(readFileSync(f, "utf8"));
+		} catch {
+			return [];
+		}
+	});
+}
 
 export function readRecord(path) {
 	try {
@@ -13,27 +55,13 @@ export function readRecord(path) {
 	}
 }
 
-export function writeRecord(path, record) {
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-	renameSync(tmp, path); // atomic on one volume
-}
+export const writeRecord = (path, record) => writeAtomic(path, `${JSON.stringify(record, null, 2)}\n`);
 
 export function writeVerdict(path, verdict) {
-	if (!path) return;
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${verdict}\n`);
-	renameSync(tmp, path);
+	if (path) writeAtomic(path, `${verdict}\n`);
 }
 
-export function writeLive(path, data) {
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(data)}\n`);
-	renameSync(tmp, path);
-}
+export const writeLive = (path, data) => writeAtomic(path, `${JSON.stringify(data)}\n`);
 
 /**
  * Read, change and write the pause record under a lock, so a hand command and the daemon never
@@ -79,14 +107,7 @@ export function processStart(pid) {
  * the lock only while a live process has that number and that start time, so a number the system
  * gave to another program later never keeps Virama down. Returns null when taken, else a release function.
  */
-export function takeInstanceLock(path, pid = process.pid, isAlive = (p) => {
-	try {
-		process.kill(p, 0);
-		return true;
-	} catch (e) {
-		return e.code === "EPERM";
-	}
-}, startOf = processStart) {
+export function takeInstanceLock(path, pid = process.pid, isAlive = alive, startOf = processStart) {
 	mkdirSync(dirname(path), { recursive: true });
 	try {
 		const [num, ...rest] = readFileSync(path, "utf8").trim().split(" ");

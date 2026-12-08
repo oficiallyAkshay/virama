@@ -5,7 +5,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, watc
 import { Box, Text, render, useApp, useInput, useStdin, useWindowSize } from "ink";
 import React, { useEffect, useRef, useState } from "react";
 import { readProcesses } from "../proc.mjs";
-import { readRecord } from "../record.mjs";
+import { parseLog as parse, readJson as readLive, readRecord } from "../record.mjs";
 import { PRESSURE, bar, clock as clockOf, createFormatter, diskBar, diskColor, formatBytes, since, updateNotice } from "./format.mjs";
 
 const h = React.createElement;
@@ -16,25 +16,6 @@ const DOTS = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
 const PAUSED_MEM_EVERY = 5; // seconds between process-table reads for the paused runs
 const STALE_MS = 5000; // Virama writes its live file every second; older than this means it is not running.
 const UPDATE_EVERY_MS = 60_000; // the update file changes about once a day, so it is read once a minute
-
-function parse(text) {
-	return text.split("\n").flatMap((l) => {
-		if (!l.trim()) return [];
-		try {
-			return [JSON.parse(l)];
-		} catch {
-			return [];
-		}
-	});
-}
-
-function readLive(path) {
-	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		return null;
-	}
-}
 
 const GUTTER = { start: "┌", mid: "│", end: "└" };
 const rowHeight = (r) => (r.gap ? 2 : 1);
