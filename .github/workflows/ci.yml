@@ -31,6 +31,7 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts --no-audit
       - run: npm test
+        if: github.event_name != 'pull_request'
       - name: Coverage and the changed-line rule (a changed source line no test runs fails the pull request)
         if: github.event_name == 'pull_request'
         env:
@@ -70,8 +71,7 @@ jobs:
           console.log("every changed source line is run by a test");
           EOF
 
-  # Pack, install the tarball without scripts, publint, attw and the size limit. The checks run only once
-  # package.json has publishConfig (the package skeleton adds it); until then the job passes.
+  # Pack, install the tarball without scripts, publint, attw and the size limit.
   package:
     runs-on: ubuntu-latest
     env:
@@ -80,35 +80,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - id: gate
-        name: Is the package publishable yet
-        run: echo "on=$(node -p 'Boolean(require("./package.json").publishConfig)')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.gate.outputs.on == 'true'
         with:
           node-version: 22
-      - if: steps.gate.outputs.on == 'true'
-        run: npm ci --ignore-scripts --no-audit
+      - run: npm ci --ignore-scripts --no-audit
       - name: Pack
-        if: steps.gate.outputs.on == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
       - name: Install the tarball in a scratch directory
-        if: steps.gate.outputs.on == 'true'
         run: |
           scratch=$(mktemp -d)
           cd "$scratch"
           npm init -y > /dev/null
           npm install --ignore-scripts --no-audit --no-fund --prefer-offline "$RUNNER_TEMP"/pack/*.tgz
       - name: Check the package metadata (exact tool version)
-        if: steps.gate.outputs.on == 'true'
         run: npm exec --yes --package=publint@0.3.25 -- publint
       - name: Check the types resolve (exact tool version)
-        if: steps.gate.outputs.on == 'true'
         run: npm exec --yes --package=@arethetypeswrong/cli@0.18.5 -- attw --pack
       - name: Packed size within limit
-        if: steps.gate.outputs.on == 'true'
         run: |
           size=$(npm pack --dry-run --json --ignore-scripts | node -p 'Math.ceil(JSON.parse(require("fs").readFileSync(0,"utf8"))[0].size/1024)')
           echo "packed size ${size} KB (limit ${SIZE_LIMIT_KB} KB)"
