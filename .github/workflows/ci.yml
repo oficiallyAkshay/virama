@@ -1,0 +1,186 @@
+# CI: test, package, audit, and one aggregate job `ci` (the required status check). Read-only token, no secrets, no publish.
+# Every action is pinned to the full commit of its release tag.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push cancels a pull request's older run; each push to main gets its own group, so a later merge
+# never cancels the run that proves an earlier one.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # The whole suite on macOS, where the tool reads process and memory state. macOS minutes are free only in a
+  # public repository, so a private one runs this job on Linux: the job always runs, as the ci job fails on a skipped one.
+  test:
+    runs-on: ${{ github.event.repository.private && 'ubuntu-latest' || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm test
+      - name: Coverage and the changed-line rule (a changed source line no test runs fails the pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          npm test -- --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info
+          node - <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const cp = require("node:child_process");
+          const diff = cp.execFileSync("git", ["diff", "-U0", "--diff-filter=AMR", "origin/" + process.env.BASE_REF + "...HEAD"], { encoding: "utf8", maxBuffer: 1 << 28 });
+          const changed = {};
+          let file = null;
+          for (const l of diff.split("\n")) {
+            if (l.startsWith("+++ ")) { file = l.startsWith("+++ b/") ? l.slice(6) : null; continue; }
+            const m = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
+            if (!m || !file) continue;
+            const n = m[2] === undefined ? 1 : Number(m[2]);
+            for (let i = 0; i < n; i++) (changed[file] ||= new Set()).add(Number(m[1]) + i);
+          }
+          const cov = {};
+          let cur = null;
+          for (const l of fs.readFileSync("lcov.info", "utf8").split("\n")) {
+            if (l.startsWith("SF:")) { cur = path.relative(fs.realpathSync(process.cwd()), l.slice(3)); cov[cur] = {}; }
+            else if (l.startsWith("DA:") && cur) { const [n, h] = l.slice(3).split(","); cov[cur][n] = Number(h); }
+          }
+          // site/ is the landing page: browser scripts Pages serves, never shipped in the package and never run by Node.
+          const skip = (f) => !/\.[cm]?js$/.test(f) || /^site\//.test(f) || /(^|\/)(tests?|__tests__)\//.test(f) || /\.(test|spec|config)\.[cm]?js$/.test(f);
+          const bad = [];
+          for (const [f, lines] of Object.entries(changed)) {
+            if (skip(f)) continue;
+            if (!cov[f]) { bad.push(f + ": changed and never loaded by a test"); continue; }
+            const miss = [...lines].filter((n) => cov[f][n] === 0).sort((a, b) => a - b);
+            if (miss.length) bad.push(f + ": changed lines no test runs: " + miss.join(","));
+          }
+          if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
+          console.log("every changed source line is run by a test");
+          EOF
+
+  # Pack, install the tarball without scripts, publint, attw and the size limit. The checks run only once
+  # package.json has publishConfig (the package skeleton adds it); until then the job passes.
+  package:
+    runs-on: ubuntu-latest
+    env:
+      SIZE_LIMIT_KB: "100"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: gate
+        name: Is the package publishable yet
+        run: echo "on=$(node -p 'Boolean(require("./package.json").publishConfig)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.gate.outputs.on == 'true'
+        with:
+          node-version: 22
+      - if: steps.gate.outputs.on == 'true'
+        run: npm ci --ignore-scripts --no-audit
+      - name: Pack
+        if: steps.gate.outputs.on == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
+      - name: Install the tarball in a scratch directory
+        if: steps.gate.outputs.on == 'true'
+        run: |
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund --prefer-offline "$RUNNER_TEMP"/pack/*.tgz
+      - name: Check the package metadata (exact tool version)
+        if: steps.gate.outputs.on == 'true'
+        run: npm exec --yes --package=publint@0.3.25 -- publint
+      - name: Check the types resolve (exact tool version)
+        if: steps.gate.outputs.on == 'true'
+        run: npm exec --yes --package=@arethetypeswrong/cli@0.18.5 -- attw --pack
+      - name: Packed size within limit
+        if: steps.gate.outputs.on == 'true'
+        run: |
+          size=$(npm pack --dry-run --json --ignore-scripts | node -p 'Math.ceil(JSON.parse(require("fs").readFileSync(0,"utf8"))[0].size/1024)')
+          echo "packed size ${size} KB (limit ${SIZE_LIMIT_KB} KB)"
+          [ "$size" -le "$SIZE_LIMIT_KB" ]
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm audit --audit-level=high
+
+  # Does this change reach the Mac app? macOS minutes cost money in a private repository, so only then does the
+  # mac job take a macOS runner. A push to main always does.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.diff.outputs.mac }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "$BASE_REF" ] || ! git diff --quiet "origin/$BASE_REF...HEAD" -- mac package.json package-lock.json .github/workflows/ci.yml; then
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The Mac app: build, test, wrap and picture it. The job always runs, as the ci job fails on a skipped one.
+  mac:
+    needs: changes
+    runs-on: ${{ needs.changes.outputs.mac == 'true' && 'macos-26' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.changes.outputs.mac == 'true'
+        with:
+          persist-credentials: false
+      - if: needs.changes.outputs.mac == 'true'
+        run: swift build --package-path mac
+      - if: needs.changes.outputs.mac == 'true'
+        run: swift test --package-path mac
+      - name: Wrap the app and picture every screen
+        if: needs.changes.outputs.mac == 'true'
+        run: |
+          bash mac/bundle.sh build
+          swift run --package-path mac virama-pictures mac/design build/pictures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: needs.changes.outputs.mac == 'true'
+        with:
+          name: mac-pictures
+          path: build/pictures
+          retention-days: 14
+
+  ci:
+    if: always()
+    needs: [test, package, audit, changes, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          # A failed, cancelled or skipped job fails this check: a cancelled job is not a pass.
+          echo "results: $RESULTS"
+          case "$RESULTS" in *failure*|*cancelled*|*skipped*) exit 1 ;; esac

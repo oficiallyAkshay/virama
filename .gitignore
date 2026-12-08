@@ -1,0 +1,11 @@
+node_modules/
+*.tmp
+.claude/
+*.tgz
+*.log
+coverage/
+.DS_Store
+.env
+.env.*
+.build/
+/build/

@@ -1,0 +1,40 @@
+{
+  "name": "virama",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Keeps AI agent fleets from redlining a Mac: under CPU or memory pressure it lowers and pauses whole runs of bulk work, then resumes them on its own.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oficiallyAkshay/virama.git"
+  },
+  "bugs": {
+    "url": "https://github.com/oficiallyAkshay/virama/issues"
+  },
+  "homepage": "https://github.com/oficiallyAkshay/virama#readme",
+  "bin": {
+    "virama": "bin/virama.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "examples",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "@oficiallyakshay/trash-panda": "0.1.1",
+    "ink": "8.0.0",
+    "react": "19.3.1",
+    "update-notifier": "7.3.1"
+  }
+}

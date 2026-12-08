@@ -1,0 +1,19 @@
+{
+  "bulk": [
+    "(^|/)claude plugin test( |$)",
+    "(^|/)node (--[a-z-]+(=\\S+)? )*--test( |$)",
+    "(^|/)node\\S* \\S*\\.test\\.m?[jt]s( |$)",
+    "(^|/)(npm|pnpm|yarn) (ci|install|test|run (test|build|lint))( |$)",
+    "(^|/)(vitest|jest|tsc|eslint|biome)( |$)",
+    "(^|/)(pytest|cargo (test|build))( |$)"
+  ],
+  "neverTouch": [
+    "claude -p",
+    "--output-format stream-json",
+    "(^|/)codex( |$)"
+  ],
+  "endOrphans": true,
+  "kindCaps": {
+    "(^|/)claude plugin test( |$)": 1
+  }
+}

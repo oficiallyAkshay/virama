@@ -1,0 +1,138 @@
+// The virama command with no --log and no settings file: each reader finds the log at <home>/.virama/log.jsonl.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { test } from "node:test";
+
+const bin = new URL("../bin/virama.mjs", import.meta.url).pathname;
+
+function home() {
+	const h = mkdtempSync(`${tmpdir()}/virama-cli-`);
+	mkdirSync(`${h}/.virama`);
+	return h;
+}
+
+const run = (h, args, node = [], env = {}) => spawnSync(process.execPath, [...node, bin, ...args], { encoding: "utf8", env: { ...process.env, HOME: h, ...env }, timeout: 20_000 });
+const line = (fields) => `${JSON.stringify(fields)}\n`;
+
+test("history reads the rotated log first, then the live one", () => {
+	const h = home();
+	const at = (s) => new Date(Date.now() - s * 1000).toISOString();
+	writeFileSync(`${h}/.virama/log.jsonl.1`, line({ at: at(120), action: "verdict", verdict: "hot", cause: "cpu", cpu: 97, pressure: 1 }));
+	writeFileSync(`${h}/.virama/log.jsonl`, line({ at: at(60), action: "verdict", verdict: "cool", cpu: 41, pressure: 1 }));
+	const r = run(h, ["history"]);
+	assert.equal(r.status, 0, r.stderr);
+	const hot = r.stdout.indexOf("CPU 97%");
+	const cool = r.stdout.indexOf("CPU 41%");
+	assert.ok(hot >= 0 && cool > hot, r.stdout);
+});
+
+test("history with no log says the window is empty", () => {
+	const r = run(home(), ["history"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /no step-ins in this window/);
+});
+
+test("report reads the default log", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/log.jsonl`, line({ at: new Date().toISOString(), action: "verdict", verdict: "cool", cpu: 12, pressure: 1 }));
+	const r = run(h, ["report"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /Step-ins so far: 0/);
+});
+
+// install-agent needs the Node the job runs: the nodePath setting (here the test's own Node, by full path).
+const withNode = (h) => writeFileSync(`${h}/.virama/config.json`, JSON.stringify({ nodePath: process.execPath }));
+
+test("install-agent names the log and the crash output file", () => {
+	const h = home();
+	withNode(h);
+	const r = run(h, ["install-agent"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(r.stdout.includes(`log: ${h}/.virama/log.jsonl (crash output: ${h}/.virama/virama.log)`), r.stdout);
+});
+
+test("install-agent with no nodePath and no saved job stops and names the setting", () => {
+	const h = home();
+	const r = run(h, ["install-agent"]);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /set nodePath/);
+});
+
+test("usage lists update; update with no saved job changes nothing", () => {
+	const u = run(home(), []);
+	assert.equal(u.status, 0);
+	assert.match(u.stderr, /\|update>/);
+	assert.match(u.stderr, /\n {2}update {6}install the newest version/);
+	const r = run(home(), ["update"]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /run virama install-agent first/);
+});
+
+test("run starts the always-on job with the automatic update wired in", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/config.json`, JSON.stringify({ autoUpdate: true }));
+	// A dry run acts on nothing and never updates; a preload ends it after its first check, with a normal exit.
+	const r = run(h, ["run", "--config", `${h}/.virama/config.json`, "--dry-run"], ["--import", "data:text/javascript,setTimeout(()=>process.exit(0),2500)"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(existsSync(`${h}/.virama/update.json`), false);
+});
+
+test("install-agent --fseventsd-restart checks the root rule with visudo, then installs it", () => {
+	const h = home();
+	withNode(h);
+	// A stand-in sudo on the PATH records each call, so no test needs a password or root.
+	mkdirSync(`${h}/fakebin`);
+	writeFileSync(`${h}/fakebin/sudo`, `#!/bin/sh\necho "$@" >> "${h}/sudo.log"\n`, { mode: 0o755 });
+	const r = spawnSync(process.execPath, [bin, "install-agent", "--fseventsd-restart"], { encoding: "utf8", env: { ...process.env, HOME: h, USER: "someone", PATH: `${h}/fakebin:${process.env.PATH}` }, timeout: 20_000 });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /wrote \/etc\/sudoers\.d\/virama-fseventsd/);
+	const calls = readFileSync(`${h}/sudo.log`, "utf8").trim().split("\n");
+	assert.equal(calls.length, 2);
+	assert.match(calls[0], /^\/usr\/sbin\/visudo -cf \S+virama-fseventsd\.sudoers$/);
+	assert.match(calls[1], /^\/usr\/bin\/install -m 0440 -o root -g wheel \S+ \/etc\/sudoers\.d\/virama-fseventsd$/);
+});
+
+test("install-agent --spotlight-exclusions installs the root helper, then a rule that names it alone", () => {
+	const h = home();
+	withNode(h);
+	mkdirSync(`${h}/fakebin`);
+	// The stand-in sudo records each call and keeps a copy of each file it is asked to install.
+	writeFileSync(`${h}/fakebin/sudo`, `#!/bin/sh\necho "$@" >> "${h}/sudo.log"\n[ "$1" = /usr/bin/install ] && cat "$8" > "${h}/installed-$(basename "$9")"\ntrue\n`, { mode: 0o755 });
+	const r = spawnSync(process.execPath, [bin, "install-agent", "--spotlight-exclusions"], { encoding: "utf8", env: { ...process.env, HOME: h, USER: "someone", PATH: `${h}/fakebin:${process.env.PATH}` }, timeout: 20_000 });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /wrote \/etc\/sudoers\.d\/virama-spotlight/);
+	const calls = readFileSync(`${h}/sudo.log`, "utf8").trim().split("\n");
+	assert.deepEqual(calls.map((c) => c.split(" ")[0]), ["/bin/mkdir", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/install"]);
+	assert.match(calls[1], /^\/usr\/bin\/install -m 0755 -o root -g wheel \S+ \/Library\/PrivilegedHelperTools\/virama-spotlight-exclude$/);
+	assert.equal(readFileSync(`${h}/installed-virama-spotlight`, "utf8"), "someone ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/virama-spotlight-exclude\n");
+	assert.match(readFileSync(`${h}/installed-virama-spotlight-exclude`, "utf8"), /^#!\/bin\/sh\n/);
+});
+
+test("watch shows fseventsd from the live file", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/log.jsonl`, "");
+	writeFileSync(`${h}/.virama/live.json`, JSON.stringify({ at: new Date().toISOString(), cpu: 10, pressure: 1, verdict: "cool", fseventsd: { mb: 700, limitMb: 500, lastRestartAt: null } }));
+	// A busy machine can take seconds to draw the first frame, so the screen ends when the text appears, not after a
+	// set time. Ink draws live only for a terminal outside CI.
+	const preload = `process.stdout.isTTY = true;
+		const write = process.stdout.write.bind(process.stdout);
+		process.stdout.write = (s, ...rest) => {
+			if (String(s).includes("fseventsd 700 MB / 500 MB")) setImmediate(() => process.exit(0));
+			return write(s, ...rest);
+		};`;
+	const r = run(h, ["watch"], ["--import", `data:text/javascript,${encodeURIComponent(preload)}`], { CI: "false" });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /fseventsd 700 MB \/ 500 MB/);
+});
+
+test("watch starts on the default log", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/log.jsonl`, "");
+	// watch runs until q; a preload ends it after a moment with a normal exit, so its coverage is written.
+	const r = run(h, ["watch"], ["--import", "data:text/javascript,setTimeout(()=>process.exit(0),1500)"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(r.stderr, "");
+});
