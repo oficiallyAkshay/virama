@@ -1,0 +1,5 @@
+{
+  "references": "The approved landing page and its design review (2026-12-04), which measured four faults: score contrast, phone charts, tall windows, share card and crawl files.",
+  "directions": "Fix the four faults to the after picture of each finding; the desktop look at 1440x900 stays the same.",
+  "pick": { "words": "picked this fix with its after picture", "date": "2026-12-04" }
+}

@@ -32,7 +32,7 @@ svg { flex: none; }
 .cnt svg { width: 13px; height: 13px; color: var(--amber); }
 
 /* hero */
-.hero { min-height: 100vh; max-width: 1360px; margin: 0 auto; padding: 108px 40px 56px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 720px); gap: 56px; align-items: center; }
+.hero { min-height: min(100vh, 1000px); max-width: 1360px; margin: 0 auto; padding: 108px 40px 56px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 720px); gap: 56px; align-items: center; }
 h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045em; font-weight: 600; margin: 0 0 24px; text-wrap: balance; }
 .sub { font-size: 19px; margin: 0 0 30px; max-width: 30em; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -57,7 +57,7 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 .screen b { font-weight: 700; }
 
 /* beats: one section each, its own heading and visual, a full screen of room */
-.beat { min-height: 112vh; max-width: 1360px; margin: 0 auto; padding: 16vh 40px 12vh; display: flex; flex-direction: column; justify-content: center; gap: 40px; }
+.beat { min-height: min(112vh, 1120px); max-width: 1360px; margin: 0 auto; padding: min(16vh, 144px) 40px min(12vh, 108px); display: flex; flex-direction: column; justify-content: center; gap: 40px; }
 .head h2 { margin: 0; font-size: clamp(34px, 4.4vw, 62px); line-height: 1.02; letter-spacing: -.045em; font-weight: 600; text-wrap: balance; }
 .step { font: 500 13px var(--mono); color: var(--mute); letter-spacing: .06em; margin: 0 0 14px; }
 .rv { opacity: 0; transform: translateY(22px); transition: opacity .7s var(--ease), transform .7s var(--ease); }
@@ -93,8 +93,9 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 .score .h { font: 12px var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .05em; padding: 10px 16px; }
 .score dt { font-size: 15px; }
 .score dd { font: 600 18px var(--mono); text-align: right; }
-.score dd.off { color: var(--red); }
-.score dd.on { color: var(--green); font-weight: 700; }
+/* text-strength red and green: 4.98 and 5.26 to 1 on white */
+.score dd.off, .punch b.red { color: #d42e26; }
+.score dd.on { color: #187c3d; font-weight: 700; }
 .score dd.even { color: var(--ink); font-weight: 500; }
 
 /* bulk work: a tree of checks */
@@ -119,7 +120,7 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 .vtree .no b { color: var(--ink); font-weight: 600; }
 
 /* works with */
-.wall { max-width: 1360px; margin: 0 auto; padding: 12vh 40px 10vh; }
+.wall { max-width: 1360px; margin: 0 auto; padding: min(12vh, 108px) 40px min(10vh, 90px); }
 .wall h2 { font-size: clamp(30px, 3.4vw, 46px); line-height: 1.05; letter-spacing: -.04em; font-weight: 600; margin: 0 0 32px; }
 .groups { display: grid; grid-template-columns: 3fr 2fr; gap: 28px 20px; }
 .group.wide { grid-column: 1 / -1; }
@@ -135,7 +136,7 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 
 /* closing section: ink, full width, the agents running free */
 .close { background: var(--ink); color: #fff; }
-.cl-in { max-width: 1360px; margin: 0 auto; padding: 18vh 40px 16vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 64px; align-items: center; }
+.cl-in { max-width: 1360px; margin: 0 auto; padding: min(18vh, 162px) 40px min(16vh, 144px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 64px; align-items: center; }
 .close h2 { font-size: clamp(46px, 6.4vw, 100px); line-height: .95; letter-spacing: -.055em; font-weight: 600; margin: 0 0 24px; }
 .close h2 span { color: #8d929b; }
 .cl-sub { font-size: 18px; color: #b9b9b5; margin: 0 0 32px; }
@@ -187,14 +188,16 @@ footer .ffb { margin-top: 24px; }
   .top { padding: 12px 18px; }
   .top .gh { display: none; }
   .hero, .beat, .wall, footer { padding-left: 20px; padding-right: 20px; }
-  .beat { min-height: 100vh; gap: 28px; }
+  .beat { min-height: min(100vh, 1000px); gap: 28px; }
+  .plot { overflow-x: auto; }
+  .plot svg { width: 820px; max-width: none; max-height: none; }
   .trow { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; }
   .tl { grid-column: 1 / -1; font-size: 15px; }
   .tbar2 { height: 36px; }
   .tv { font-size: 34px; }
   .lanes, .groups { grid-template-columns: minmax(0, 1fr); }
   .feed { font-size: 9.5px; }
-  .cl-in { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 14vh 20px 12vh; }
+  .cl-in { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: min(14vh, 140px) 20px min(12vh, 120px); }
   .vtree { padding: 22px 20px; }
   .tstep { flex-wrap: wrap; row-gap: 2px; }
   .tstep small { flex-basis: 100%; padding-left: 28px; }
