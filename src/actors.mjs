@@ -12,6 +12,8 @@ import { exitCodeOf, ownTrashPandaScript, readTrashPandaLive, startsTrashPanda, 
 
 export { label, splitExe } from "./names.mjs";
 
+const LEFT_RUNNING = "left running: it started a process the rules protect";
+
 /** End a whole process group; the group may have ended already. */
 export function killGroup(pid) {
 	try {
@@ -73,15 +75,10 @@ end if`;
 			return names;
 		}
 	},
-	/** Ask an open app to quit, without waiting for it: a busy Mac makes each AppleScript call slow. */
-	quitApp(name) {
+	/** Ask an open app to quit, without waiting for it: a busy Mac makes each AppleScript call slow. onExit hears a refusal. */
+	quitApp(name, { onExit } = {}) {
 		const n = name.replace(/["\\]/g, "");
-		try {
-			spawn("osascript", ["-e", `tell application "${n}" to quit`], { stdio: "ignore", detached: true }).unref();
-			return "quit";
-		} catch {
-			return "failed";
-		}
+		return realSys.run(["osascript", "-e", `tell application "${n}" to quit`], { timeoutMs: 30000, onExit }) ? "quit" : "failed";
 	},
 	/** Each pid's process group, from one ps call; an unreadable pid is left out (it then counts as kept). */
 	pgidOf(pids) {
@@ -220,12 +217,11 @@ export class Actors {
 	}
 
 	/** Bulk runs whose parent exited: re-parented to launchd (pid 1) but not a launchd job. */
-	orphans() {
+	orphans(procs = this.readProcesses()) {
 		const jobs = this.sys.launchdPids?.();
 		if (!jobs) return [];
 		const cutoff = this.now() - this.cfg.orphanGraceSec * 1000;
 		const old = (p) => p.started > 0 && p.started <= cutoff;
-		const procs = this.readProcesses();
 		const byPid = new Map(procs.map((p) => [p.pid, p]));
 		// No working folders: whether a run may be paused does not matter to ending it.
 		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
@@ -276,14 +272,22 @@ export class Actors {
 	}
 
 	endOrphans(cause, { quiet = false } = {}) {
-		const found = this.orphans();
+		const procs = this.readProcesses();
+		const key = (p) => `${p.pid}@${p.startKey}`;
+		const live = new Map(procs.map((p) => [key(p), p]));
+		for (const k of this.termed.keys()) if (!live.has(k)) this.termed.delete(k);
+		const found = this.orphans(procs);
+		// A process asked to stop can outlive its run: its root ended, so it forms no run. It is still force-ended.
+		const inRuns = new Set(found.flatMap((r) => r.procs.map(key)));
+		const strays = [...this.termed.keys()].filter((k) => !inRuns.has(k)).map((k) => live.get(k));
+		if (strays.length) found.push({ id: `${strays[0].pid}@${strays[0].startKey}`, rootPid: strays[0].pid, command: strays[0].command, procs: strays, cpu: strays.reduce((n, q) => n + (q.cpu || 0), 0) });
 		const name = this.namer(found);
 		const ended = [];
 		let forced = 0;
 		for (const r of found) {
 			// A process asked to stop at least orphanKillSec ago that is still here gets SIGKILL.
 			const late = r.procs.filter((p) => {
-				const t = this.termed.get(`${p.pid}@${p.startKey}`);
+				const t = this.termed.get(key(p));
 				return t !== undefined && this.now() - t >= this.cfg.orphanKillSec * 1000;
 			});
 			const sig = late.length ? "SIGKILL" : "SIGTERM";
@@ -294,7 +298,8 @@ export class Actors {
 					this.sys.signal(p.pid, sig);
 					// A stopped process acts on a signal only once it runs again: wake a paused orphan.
 					this.sys.signal(p.pid, "SIGCONT");
-					if (sig === "SIGTERM") this.termed.set(`${p.pid}@${p.startKey}`, this.now());
+					// The first ask starts the clock: asking again never pushes the force-end back.
+					if (sig === "SIGTERM" && !this.termed.has(key(p))) this.termed.set(key(p), this.now());
 				}
 			}
 			ended.push({ run: name(r), processes: targets.length, cpu: Math.round(r.cpu || 0), memMb: mb(r.procs) });
@@ -319,8 +324,10 @@ export class Actors {
 
 	runDeadWork(cause, argv) {
 		if (this.cfg.dryRun) return this.log({ action: "end-dead-work", cause, result: "dry-run", tool: basename(argv[0]) });
-		const ok = this.sys.run(argv);
-		this.log({ action: "end-dead-work", cause, tool: basename(argv[0]), result: ok ? "started" : "failed" });
+		const tool = basename(argv[0]);
+		// The command runs on its own; a non-zero exit, a start error or a timeout is logged when it comes.
+		const ok = this.sys.run(argv, { onExit: (code) => code !== 0 && this.log({ action: "end-dead-work", cause, tool, result: "failed", exitCode: code }) });
+		this.log({ action: "end-dead-work", cause, tool, result: ok ? "started" : "failed" });
 	}
 
 	/** One trash-panda cleanup, by its separate-process `run`; resolves to the logged result. */
@@ -353,7 +360,8 @@ export class Actors {
 				continue;
 			}
 			if (this.cfg.dryRun) continue;
-			const r = this.sys.quitApp(app);
+			// An app that refuses to quit, or an AppleScript that cannot start, is logged when the answer comes.
+			const r = this.sys.quitApp(app, { onExit: (code) => code !== 0 && this.log({ action: "quit-apps", cause, result: "failed", quit: [], kept: [], failed: [app], exitCode: code }) });
 			if (r === "quit" || r === true) quit.push(app);
 			else if (r === "failed" || r === false) failed.push(app);
 		}
@@ -379,20 +387,30 @@ export class Actors {
 		this.log({ action: "lower-bulk", cause, result: this.cfg.dryRun ? "dry-run" : "lowered", processes: done.reduce((n, d) => n + d.processes, 0), runs: done });
 	}
 
+	/** Runs with their git rule read from working folders: the one reading the pause step and the cap share. */
+	pausableRuns(procs) {
+		return findRuns(procs, this.cfg, process.pid, { cwdOf: this.sys.cwdOf });
+	}
+
 	pauseNewest(cause, procs = this.readProcesses()) {
 		const record = readRecord(this.cfg.statePath);
 		const pausedIds = new Set(record.runs.map((r) => r.id));
-		const candidates = findRuns(procs, this.cfg, process.pid, { cwdOf: this.sys.cwdOf })
+		const candidates = this.pausableRuns(procs)
 			.filter((r) => r.pausable && !pausedIds.has(r.id))
 			.sort((a, b) => b.started - a.started);
 		const run = candidates[0];
 		if (!run) return this.log({ action: "pause-bulk", cause, result: "no pausable run" });
 		if (this.cfg.dryRun) return this.log({ action: "pause-bulk", cause, run: this.name(run), processes: run.pids.length, result: "dry-run" });
 		const entry = this.pauseRun(run);
+		if (!entry) return this.log({ action: "pause-bulk", cause, run: this.name(run), result: LEFT_RUNNING });
 		this.log({ action: "pause-bulk", cause, run: entry.label, processes: entry.procs.length, cpu: entry.cpuAtPause, memMb: entry.memMbAtPause, result: "paused" });
 	}
 
-	/** Pause one run, whole tree. `extra` marks the record entry (e.g. a cap pause). */
+	/**
+	 * Pause one run, whole tree. `extra` marks the record entry (e.g. a cap pause). Returns null when the run
+	 * started a process the rules protect (git in a real folder, a model call) between the read and the stop:
+	 * it is then resumed and left running.
+	 */
 	pauseRun(run, extra = {}) {
 		const entry = {
 			id: run.id,
@@ -409,7 +427,12 @@ export class Actors {
 		updateRecord(this.cfg.statePath, (rec) => ({ runs: [...rec.runs.filter((r) => r.id !== entry.id), entry] }));
 		for (const p of entry.procs) this.sys.signal(p.pid, "SIGSTOP");
 		// A child forked between the read and the stop: catch it with a second pass.
-		const again = findRuns(this.readProcesses(), this.cfg, process.pid, { cwdOf: this.sys.cwdOf }).find((r) => r.id === run.id);
+		const again = this.pausableRuns(this.readProcesses()).find((r) => r.id === run.id);
+		if (again && !again.pausable) {
+			for (const p of entry.procs) this.sys.signal(p.pid, "SIGCONT");
+			updateRecord(this.cfg.statePath, (rec) => ({ runs: rec.runs.filter((r) => r.id !== entry.id) }));
+			return null;
+		}
 		if (again) {
 			const known = new Set(entry.procs.map((p) => `${p.pid}@${p.startKey}`));
 			const extraProcs = again.procs.filter((p) => !known.has(`${p.pid}@${p.startKey}`));
@@ -440,9 +463,14 @@ export class Actors {
 	 * never while hot.
 	 */
 	capCheck({ hot = false } = {}) {
+		// A hold of a kind that is no longer capped has no turn to wait for: it is freed.
+		if (!this.cfg.dryRun) {
+			const loose = readRecord(this.cfg.statePath).runs.filter((e) => e.reason === "cap" && !Object.hasOwn(this.cfg.kindCaps, e.kind));
+			if (loose.length) this.resumeEntries(loose, "cap: kind no longer capped", this.readProcesses());
+		}
 		if (Object.keys(this.cfg.kindCaps).length === 0) return;
 		const procs = this.readProcesses();
-		const runs = findRuns(procs, this.cfg);
+		const runs = this.pausableRuns(procs);
 		// A cap hold whose run has exited is forgotten on every check, so it never shows as waiting forever.
 		if (!this.cfg.dryRun) {
 			updateRecord(this.cfg.statePath, (rec) => {
@@ -465,6 +493,10 @@ export class Actors {
 						continue;
 					}
 					const entry = this.pauseRun(run, { reason: "cap", kind });
+					if (!entry) {
+						this.log({ action: "cap-pause", kind, run: this.name(run), cap, live: live.length, running: left, result: LEFT_RUNNING });
+						continue;
+					}
 					left--;
 					this.log({ action: "cap-pause", kind, run: entry.label, processes: entry.procs.length, cap, live: live.length, running: left, result: "paused" });
 				}
@@ -505,13 +537,15 @@ export class Actors {
 			const mem = entry.memMbAtPause === undefined ? {} : { memMbAtPause: entry.memMbAtPause, memMbAtResume: Math.round(memKb / 1024) };
 			this.log({ action: "resume", why, run: entry.label, processes: sent, pausedSince: entry.pausedAt, ...mem, ...(entry.kind ? { kind: entry.kind } : {}) });
 		}
-		const done = new Set(todo.map((e) => e.id));
+		// A run with a process still stopped stays on the record, so the next resume, a start or a stop tries it again.
+		const stuck = this.safetyCheck(todo);
+		const done = new Set(todo.filter((e) => !stuck.has(e.id)).map((e) => e.id));
 		updateRecord(this.cfg.statePath, (rec) => ({ runs: rec.runs.filter((r) => !done.has(r.id)) }));
-		this.safetyCheck(todo);
 	}
 
-	/** After a resume, no process of those runs may still be stopped. */
+	/** After a resume, no process of those runs may still be stopped. Returns the ids of runs that still have one. */
 	safetyCheck(entries) {
+		const left = new Set();
 		const procs = this.readProcesses();
 		for (const entry of entries) {
 			const stuck = entry.procs.filter((p) => procs.some((q) => q.pid === p.pid && q.startKey === p.startKey && q.stat.startsWith("T")));
@@ -519,6 +553,7 @@ export class Actors {
 			for (const p of stuck) this.sys.signal(p.pid, "SIGCONT");
 			const after = this.readProcesses();
 			const still = stuck.filter((p) => after.some((q) => q.pid === p.pid && q.startKey === p.startKey && q.stat.startsWith("T")));
+			if (still.length) left.add(entry.id);
 			this.log({
 				action: "safety-check",
 				run: entry.label,
@@ -527,5 +562,6 @@ export class Actors {
 				alert: still.length > 0,
 			});
 		}
+		return left;
 	}
 }
