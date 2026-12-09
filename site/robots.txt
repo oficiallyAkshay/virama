@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://oficiallyakshay.github.io/virama/sitemap.xml

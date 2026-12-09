@@ -1,0 +1,11 @@
+# Virama
+
+> Load balancing for the agents on your Mac. When many agent sessions start test runs and builds at once, Virama holds back the bulk work, so the agents keep their speed.
+
+Virama watches CPU use and macOS memory pressure every second. Under pressure it takes one step at a time, in order, until the pressure clears: it ends dead work, quits apps you list, lowers bulk work, then pauses it. When the Mac is cool again, it resumes every paused run on its own. It never touches your agent sessions, model work or virtual machines. It needs no account, no key and no AI model. MIT license.
+
+## Links
+
+- [Site](https://oficiallyakshay.github.io/virama/): what it does, with the chart of a real pile-up
+- [Source and docs](https://github.com/oficiallyAkshay/virama): install, configuration and how each step works
+- [Download for Mac](https://github.com/oficiallyAkshay/virama/releases/latest/download/Virama.dmg): the menu bar app
