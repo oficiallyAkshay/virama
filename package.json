@@ -25,7 +25,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test --test-concurrency=4"
   },
   "publishConfig": {
     "access": "public",
