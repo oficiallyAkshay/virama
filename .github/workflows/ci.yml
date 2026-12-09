@@ -116,7 +116,8 @@ jobs:
       - run: npm audit --audit-level=high
 
   # Does this change reach the Mac app? macOS minutes cost money in a private repository, so only then does the
-  # mac job take a macOS runner. A push to main always does.
+  # mac job take a macOS runner. A pull request compares with its base branch; a push to main compares the push's
+  # earlier commit with its new one. A push with no earlier commit, or one git cannot compare, runs the mac job.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -129,8 +130,17 @@ jobs:
       - id: diff
         env:
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ -z "$BASE_REF" ] || ! git diff --quiet "origin/$BASE_REF...HEAD" -- mac package.json package-lock.json .github/workflows/ci.yml; then
+          if [ -n "$BASE_REF" ]; then
+            base="origin/$BASE_REF...HEAD"
+          elif [ -n "$BEFORE" ] && [ -n "${BEFORE//0/}" ]; then
+            base="$BEFORE..HEAD"
+          else
+            base=""
+          fi
+          # git diff exits 1 on a change and 128 on an unknown commit: both run the mac job.
+          if [ -z "$base" ] || ! git diff --quiet "$base" -- mac package.json package-lock.json .github/workflows/ci.yml; then
             echo "mac=true" >> "$GITHUB_OUTPUT"
           else
             echo "mac=false" >> "$GITHUB_OUTPUT"
