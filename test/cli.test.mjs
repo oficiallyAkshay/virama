@@ -136,3 +136,32 @@ test("watch starts on the default log", () => {
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(r.stderr, "");
 });
+
+test("an unknown flag is refused before the command acts", () => {
+	const r = run(home(), ["resume-all", "--dryrun"]);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /virama: Unknown option '--dryrun'/);
+});
+
+test("status says Virama is not running when the live reading is old, and shows unreadable memory pressure", () => {
+	const h = home();
+	writeFileSync(`${h}/.virama/verdict`, "hot\n");
+	writeFileSync(`${h}/.virama/live.json`, JSON.stringify({ at: new Date(Date.now() - 3600_000).toISOString(), verdict: "hot" }));
+	// A stand-in sysctl that prints nothing: memory pressure cannot be read.
+	mkdirSync(`${h}/fakebin`);
+	writeFileSync(`${h}/fakebin/sysctl`, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+	const r = run(h, ["status"], [], { PATH: `${h}/fakebin:${process.env.PATH}` });
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /^verdict: unknown, Virama is not running$/m);
+	assert.match(r.stdout, /^memory pressure: unreadable$/m);
+	writeFileSync(`${h}/.virama/live.json`, JSON.stringify({ at: new Date().toISOString(), verdict: "cool" }));
+	assert.match(run(h, ["status"]).stdout, /^verdict: cool$/m);
+});
+
+test("config reads its key and value as the words after the command", () => {
+	const h = home();
+	const r = run(h, ["config", "highMark", "85"]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(r.stdout.trim(), "85");
+	assert.equal(run(h, ["config", "highMark"]).stdout.trim(), "85");
+});

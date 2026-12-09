@@ -74,3 +74,27 @@ test("an episode that only quit apps is a step-in, read from the quit list the a
 	const dry = lines.map((l) => (l.action === "quit-apps" ? { ...l, result: "dry-run", quit: [] } : l));
 	assert.equal(stepIns(dry).length, 0);
 });
+
+test("an episode cut short by a restart is not shown as resolved", () => {
+	const lines = [
+		L("30:00.000", { action: "verdict", verdict: "hot", cpu: 97, pressure: 1, cause: "cpu" }),
+		L("30:10.000", { action: "lower-bulk", result: "lowered", processes: 4 }),
+		// Virama restarts: its first verdict is marked initial.
+		L("31:00.000", { action: "start" }),
+		L("31:01.000", { action: "verdict", verdict: "cool", cpu: 20, pressure: 1, initial: true }),
+	];
+	const [ep] = stepIns(lines);
+	assert.equal(ep.cutShort, true);
+	assert.equal(ep.end, undefined);
+	assert.match(summary(lines, { tz: "UTC" }), /· cut short by a restart ·/);
+	assert.doesNotMatch(summary(lines, { tz: "UTC" }), /resolved/);
+});
+
+test("an app that refused the quit is not counted as quit", () => {
+	const lines = [
+		L("40:00.000", { action: "verdict", verdict: "hot", cpu: 40, pressure: 4, cause: "memory" }),
+		L("40:01.000", { action: "quit-apps", cause: "memory", result: "quit", quit: ["Slack", "Figma"], listed: 2, kept: [], failed: [] }),
+		L("40:02.000", { action: "quit-apps", cause: "memory", result: "failed", quit: [], kept: [], failed: ["Figma"], exitCode: 1 }),
+	];
+	assert.deepEqual(stepIns(lines)[0].appsQuit, ["Slack"]);
+});

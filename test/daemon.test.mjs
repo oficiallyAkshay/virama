@@ -264,3 +264,25 @@ test("the minute's reading logs the tool servers over the mark once per change, 
 	await broken.refresh();
 	assert.equal(lines.at(-1).result, "memory reading: no ps");
 });
+
+test("a hangup stops Virama like SIGTERM: every paused run is resumed first", () => {
+	const dir = mkdtempSync(join(tmpdir(), "virama-"));
+	const cfg = cfgIn(dir);
+	const lines = [];
+	const signals = [];
+	const sys = { signal: (pid, sig) => signals.push([pid, sig]) || true, lower() {}, quitApp: () => true, run: () => true };
+	let exited = null;
+	const d = createDaemon(cfg, { log: (l) => lines.push(l), readProcesses: () => ps([[10, 1, "1.0", "node --test a"]]), sys, takeLock: () => () => {}, exit: (c) => (exited = c) });
+	const before = Object.fromEntries(["SIGTERM", "SIGINT", "SIGHUP", "exit"].map((s) => [s, process.listeners(s)]));
+	const api = d.start();
+	writeRecord(cfg.statePath, { runs: [{ id: "x", label: "node", pausedAt: T, procs: [{ pid: 10, startKey: T }] }] });
+	try {
+		process.emit("SIGHUP", "SIGHUP");
+		assert.deepEqual(signals, [[10, "SIGCONT"]]);
+		assert.ok(lines.some((l) => l.action === "stop" && l.signal === "SIGHUP"));
+		assert.equal(exited, 0);
+	} finally {
+		if (exited === null) api.stop();
+		for (const [s, keep] of Object.entries(before)) for (const f of process.listeners(s)) if (!keep.includes(f)) process.off(s, f);
+	}
+});

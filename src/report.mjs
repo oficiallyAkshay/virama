@@ -5,6 +5,11 @@ export function stepIns(lines) {
 	const episodes = [];
 	let cur = null;
 	for (const l of lines) {
+		// A new Virama life marks its first verdict: an open episode was cut short by the restart, never resolved.
+		if (l.action === "verdict" && l.initial && cur) {
+			cur.cutShort = true;
+			cur = null;
+		}
 		if (l.action === "verdict" && l.verdict === "hot") {
 			cur = { start: l.at, cause: l.cause, cpuAtStart: l.cpu, pressureAtStart: l.pressure, ended: 0, lowered: 0, paused: 0, pausedProcs: 0, appsQuit: [], resumed: 0, vanished: 0 };
 			episodes.push(cur);
@@ -29,6 +34,13 @@ export function stepIns(lines) {
 		} else if (l.action === "quit-apps") {
 			// The current log names the apps in a `quit` list; older logs wrote one line per app.
 			if (Array.isArray(l.quit) && l.result === "quit") ep.appsQuit.push(...l.quit);
+			// An app that refused the quit is logged later as failed: it was not quit.
+			else if (l.result === "failed") {
+				for (const app of l.failed ?? []) {
+					const i = ep.appsQuit.lastIndexOf(app);
+					if (i >= 0) ep.appsQuit.splice(i, 1);
+				}
+			}
 			else if (/asked to quit/.test(l.result ?? "")) ep.appsQuit.push(l.app);
 		} else if (l.action === "resume" && /^cool|^start|^stop/.test(l.why ?? "")) {
 			if ((l.processes ?? 0) === 0) ep.vanished += 1;
@@ -55,5 +67,6 @@ export function summary(lines, { since = null, tz = "America/New_York" } = {}) {
 	].filter(Boolean).join(", ");
 	const cpu = last.cpuAtEnd === undefined ? `CPU ${last.cpuAtStart}%` : `CPU ${last.cpuAtStart}% to ${last.cpuAtEnd}%`;
 	const mem = last.pressureAtEnd === undefined ? `memory ${pressure(last.pressureAtStart)}` : `memory ${pressure(last.pressureAtStart)} to ${pressure(last.pressureAtEnd)}`;
-	return `Step-ins so far: ${eps.length}\nLast step-in: triggered ${time(last.start, tz)} ET · ${did} · ${last.cause} · resolved ${time(last.end, tz)} ET · ${cpu} · ${mem}`;
+	const end = last.cutShort ? "cut short by a restart" : `resolved ${time(last.end, tz)} ET`;
+	return `Step-ins so far: ${eps.length}\nLast step-in: triggered ${time(last.start, tz)} ET · ${did} · ${last.cause} · ${end} · ${cpu} · ${mem}`;
 }

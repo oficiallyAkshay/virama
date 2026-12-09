@@ -342,8 +342,8 @@ export function createDaemon(initial, deps = {}) {
 			log({ action: "stop", signal: sig });
 			(deps.exit ?? process.exit)(0);
 		};
-		process.on("SIGTERM", () => stop("SIGTERM"));
-		process.on("SIGINT", () => stop("SIGINT"));
+		// A hangup (the terminal that ran Virama closed) would end it with runs still stopped: it stops like the rest.
+		for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => stop(sig));
 		return { check, stop: () => stop("api") };
 	}
 

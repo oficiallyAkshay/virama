@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -588,4 +588,133 @@ test("finding orphans asks for no working folders", () => {
 	a.orphans();
 	assert.equal(cwdCalls, 0);
 	assert.ok(cfg.endOrphans);
+});
+
+test("a run with a process still stopped after resume stays on the record until it runs again", () => {
+	const { a, state, cfg } = setup();
+	a.step(4, "cpu");
+	state.stickStopped = new Set([302]);
+	a.resume();
+	assert.deepEqual(readRecord(cfg.statePath).runs.map((r) => r.rootPid), [301], "the stuck run is kept, so a later resume tries again");
+	state.stickStopped = null;
+	a.resume();
+	assert.equal(readRecord(cfg.statePath).runs.length, 0);
+});
+
+test("a cap hold of a kind that is no longer capped is freed", () => {
+	const { a, signals, cfg } = setup(pluginWorld(), { kindCaps: { [PLUGIN]: 1 } });
+	a.capCheck();
+	assert.equal(readRecord(cfg.statePath).runs.length, 2);
+	signals.length = 0;
+	// The setting no longer caps the kind, read at the next start.
+	const b = new Actors({ cfg: { ...cfg, kindCaps: {} }, sys: a.sys, readProcesses: a.readProcesses, log: () => {} });
+	b.capCheck();
+	assert.deepEqual(conts(signals), [310, 311, 320, 321]);
+	assert.equal(readRecord(cfg.statePath).runs.length, 0);
+});
+
+test("a process asked to stop that outlives its orphaned run is still force-ended", () => {
+	const rows = [
+		[700, 1, "S", T1, "node --test orphan"],
+		[701, 700, "S", T1, "node /x/a.test.mjs"],
+	];
+	const { a, state, signals } = setup(rows, { endOrphans: true });
+	a.sys.launchdPids = () => new Set();
+	let t = Date.parse(T3);
+	a.now = () => t;
+	a.orphanSweep();
+	assert.deepEqual(signals.filter(([, s]) => s === "SIGTERM").map(([p]) => p).sort(), [700, 701]);
+	// The root obeys; its child ignores the stop and is adopted by launchd, where it matches no bulk pattern.
+	state.rows = [[701, 1, "S", T1, "node /x/a.test.mjs"]];
+	t += 15_000;
+	a.orphanSweep();
+	assert.deepEqual(signals.at(-2), [701, "SIGKILL"]);
+});
+
+test("asking an orphan to stop again never pushes its force-end back", () => {
+	const { a, signals } = setup([[700, 1, "S", T1, "node --test orphan"]], { endOrphans: true });
+	a.sys.launchdPids = () => new Set();
+	let t = Date.parse(T3);
+	a.now = () => t;
+	a.step(1, "memory");
+	t += 5_000;
+	a.orphanSweep();
+	t += 6_000;
+	a.orphanSweep();
+	assert.deepEqual(signals.filter(([, s]) => s !== "SIGCONT").at(-1), [700, "SIGKILL"], "11 s after the first ask");
+});
+
+test("a cleanup command that fails after it started is logged as failed", () => {
+	const { a, lines } = setup(world(), { deadWorkCommand: ["zclean", "--yes"] });
+	let onExit;
+	a.sys.run = (argv, opts) => ((onExit = opts?.onExit), true);
+	a.step(1, "memory");
+	assert.ok(lines.some((l) => l.action === "end-dead-work" && l.result === "started"));
+	onExit(0);
+	assert.equal(lines.filter((l) => l.result === "failed").length, 0);
+	onExit(1);
+	assert.deepEqual(lines.at(-1), { action: "end-dead-work", cause: "memory", tool: "zclean", result: "failed", exitCode: 1 });
+});
+
+test("an app that refuses to quit is logged as failed", () => {
+	const { a, lines } = setup(world(), { quitApps: ["Slack"] });
+	let onExit;
+	a.sys.quitApp = (n, opts) => ((onExit = opts?.onExit), "quit");
+	a.step(2, "memory");
+	onExit(1);
+	const last = lines.at(-1);
+	assert.equal(last.result, "failed");
+	assert.deepEqual(last.failed, ["Slack"]);
+});
+
+test("the cap reads git folders like the pause step: git in a temp folder does not keep a run from its cap", () => {
+	const rows = [...pluginWorld(), [322, 320, "S", T3, "/usr/bin/git status"]];
+	const { a, signals } = setup(rows, { kindCaps: { [PLUGIN]: 2 } });
+	a.sys.cwdOf = (pids) => new Map(pids.map((p) => [p, "/private/tmp/test-repo"]));
+	a.capCheck();
+	assert.deepEqual(stops(signals), [320, 321, 322]);
+});
+
+test("a run that starts a protected process while it is paused is resumed and left running", () => {
+	const { a, state, signals, cfg, lines } = setup(pluginWorld());
+	const signal = a.sys.signal;
+	a.sys.signal = (pid, sig) => {
+		// The run calls a model between the read and the stop.
+		if (sig === "SIGSTOP" && !state.rows.some((r) => r[0] === 322)) state.rows.push([322, 320, "S", T3, "claude -p check"]);
+		return signal(pid, sig);
+	};
+	a.step(4, "cpu");
+	assert.deepEqual(conts(signals), [320, 321]);
+	assert.equal(readRecord(cfg.statePath).runs.length, 0);
+	assert.match(lines.find((l) => l.action === "pause-bulk").result, /^left running/);
+});
+
+test("the real app quit reports a refusal through onExit", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "virama-osa-"));
+	// A stand-in osascript that refuses, so no real app is touched.
+	writeFileSync(join(dir, "osascript"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+	const path = process.env.PATH;
+	process.env.PATH = `${dir}:${path}`;
+	// The real run never holds Virama open, so the test keeps its own loop alive while it waits.
+	const alive = setInterval(() => {}, 1000);
+	try {
+		const code = await new Promise((resolve) => assert.equal(realSys.quitApp("Nothing", { onExit: resolve }), "quit"));
+		assert.equal(code, 1);
+	} finally {
+		clearInterval(alive);
+		process.env.PATH = path;
+	}
+});
+
+test("a cap pause that meets a protected process mid-pause leaves the run running", () => {
+	const { a, state, signals, cfg, lines } = setup(pluginWorld(), { kindCaps: { [PLUGIN]: 2 } });
+	const signal = a.sys.signal;
+	a.sys.signal = (pid, sig) => {
+		if (sig === "SIGSTOP" && !state.rows.some((r) => r[0] === 322)) state.rows.push([322, 320, "S", T3, "claude -p check"]);
+		return signal(pid, sig);
+	};
+	a.capCheck();
+	assert.deepEqual(conts(signals), [320, 321]);
+	assert.equal(readRecord(cfg.statePath).runs.length, 0);
+	assert.match(lines.find((l) => l.action === "cap-pause").result, /^left running/);
 });
