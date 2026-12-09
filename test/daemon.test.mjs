@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { resolveConfig } from "../src/config.mjs";
-import { createDaemon, hotReport, makeLogger } from "../src/daemon.mjs";
+import { createDaemon as realDaemon, hotReport, makeLogger } from "../src/daemon.mjs";
 import { parsePs } from "../src/proc.mjs";
 import { writeRecord } from "../src/record.mjs";
+
+// A stand-in sysctl reading, as for CPU and pressure: no test starts a sysctl process.
+const createDaemon = (cfg, deps) => realDaemon(cfg, { readSysctl: () => new Map(), ...deps });
 
 const T = "Wed Nov 25 21:00:00 2026";
 const ps = (rows) => parsePs(rows.map(([pid, ppid, cpu, cmd]) => `${pid} ${ppid} S ${cpu} ${T} ${cmd}`).join("\n"));

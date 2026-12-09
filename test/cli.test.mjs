@@ -16,6 +16,13 @@ function home() {
 
 const run = (h, args, node = [], env = {}) => spawnSync(process.execPath, [...node, bin, ...args], { encoding: "utf8", env: { ...process.env, HOME: h, ...env }, timeout: 20_000 });
 const line = (fields) => `${JSON.stringify(fields)}\n`;
+// A preload that ends the process with a normal exit (so its coverage is written) right after the named fs call
+// whose first argument or text matches: the run ends on an event, never after a set time.
+const exitAfter = (call, re) =>
+	`--import=data:text/javascript,${encodeURIComponent(`import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+		const real = fs.${call};
+		fs.${call} = (...a) => { const r = real(...a); if (${re}.test(String(a[0]) + String(a[1]))) setImmediate(() => process.exit(0)); return r; };
+		syncBuiltinESMExports();`)}`;
 
 test("history reads the rotated log first, then the live one", () => {
 	const h = home();
@@ -74,8 +81,8 @@ test("usage lists update; update with no saved job changes nothing", () => {
 test("run starts the always-on job with the automatic update wired in", () => {
 	const h = home();
 	writeFileSync(`${h}/.virama/config.json`, JSON.stringify({ autoUpdate: true }));
-	// A dry run acts on nothing and never updates; a preload ends it after its first check, with a normal exit.
-	const r = run(h, ["run", "--config", `${h}/.virama/config.json`, "--dry-run"], ["--import", "data:text/javascript,setTimeout(()=>process.exit(0),2500)"]);
+	// A dry run acts on nothing and never updates; a preload ends it once its first check logs a verdict.
+	const r = run(h, ["run", "--config", `${h}/.virama/config.json`, "--dry-run"], [exitAfter("appendFileSync", /"action":"verdict"/)]);
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(existsSync(`${h}/.virama/update.json`), false);
 });
@@ -131,8 +138,8 @@ test("watch shows fseventsd from the live file", () => {
 test("watch starts on the default log", () => {
 	const h = home();
 	writeFileSync(`${h}/.virama/log.jsonl`, "");
-	// watch runs until q; a preload ends it after a moment with a normal exit, so its coverage is written.
-	const r = run(h, ["watch"], ["--import", "data:text/javascript,setTimeout(()=>process.exit(0),1500)"]);
+	// watch runs until q; a preload ends it once it starts following the default log.
+	const r = run(h, ["watch"], [exitAfter("watch", /\/\.virama\/log\.jsonl/)]);
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(r.stderr, "");
 });

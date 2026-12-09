@@ -35,13 +35,18 @@ test("an example for Claude Code, Codex, and Cursor or Windsurf fleets; each pas
 	}
 });
 
+// A preload ends a dry run once its first check logs a verdict, with a normal exit: no set wait.
+const endAfterFirstCheck = `--import=data:text/javascript,${encodeURIComponent(`import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+	const append = fs.appendFileSync;
+	fs.appendFileSync = (path, text, ...rest) => { append(path, text, ...rest); if (String(text).includes('"action":"verdict"')) setImmediate(() => process.exit(0)); };
+	syncBuiltinESMExports();`)}`;
+
 test("the virama command runs each example as a dry run in an empty home folder: no lock, no verdict, no pause record", () => {
 	for (const f of examples) {
 		const h = home();
 		const config = join(h, f);
 		copyFileSync(join(dir, f), config);
-		// A preload ends the dry run after its first checks, with a normal exit.
-		const r = spawnSync(process.execPath, ["--import", "data:text/javascript,setTimeout(()=>process.exit(0),2500)", bin, "run", "--config", config, "--dry-run"], { encoding: "utf8", env: { ...process.env, HOME: h }, timeout: 20_000 });
+		const r = spawnSync(process.execPath, [endAfterFirstCheck, bin, "run", "--config", config, "--dry-run"], { encoding: "utf8", env: { ...process.env, HOME: h }, timeout: 20_000 });
 		assert.equal(r.status, 0, `${f}: ${r.stderr}`);
 		const lines = readFileSync(join(h, ".virama", "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 		assert.deepEqual(lines.filter((l) => l.action === "start").map((l) => l.dryRun), [true], f);
