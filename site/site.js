@@ -189,7 +189,7 @@
     row('Agent turns in 3:40', F.off.turns, F.on.turns) +
     row('Agent time in slow turns', F.off.slow + ' s', F.on.slow + ' s') +
     row('Over the high mark', F.off.over + ' s', F.on.over + ' s') +
-    row('Runs lost', '0', '0') +
+    '<dt>Runs lost</dt><dd class="even">0</dd><dd class="even">0</dd>' +
     '<dt>Bulk work done</dt><dd class="even">' + mmss(F.off.finish) + '</dd><dd class="even">' + mmss(F.on.finish) + '</dd>';
   function row(a, b, c) { return '<dt>' + a + '</dt><dd class="off">' + b + '</dd><dd class="on">' + c + '</dd>'; }
 
