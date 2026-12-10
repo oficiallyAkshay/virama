@@ -1,4 +1,4 @@
-# CI: test, package, audit, and one aggregate job `ci` (the required status check). Read-only token, no secrets, no publish.
+# CI: test, package (with npm audit), mac, and one aggregate job `ci` (the required status check). Read-only token, no secrets, no publish.
 # Every action is pinned to the full commit of its release tag.
 name: ci
 
@@ -71,15 +71,41 @@ jobs:
           console.log("every changed source line is run by a test");
           EOF
 
-  # Pack, install the tarball without scripts, publint, attw and the size limit.
+  # Pack, install the tarball without scripts, publint, attw, the size limit and npm audit. It also decides whether
+  # the change reaches the Mac app: a job of its own for a few seconds of work bills a whole runner minute.
   package:
     runs-on: ubuntu-latest
     env:
       SIZE_LIMIT_KB: "100"
+    outputs:
+      mac: ${{ steps.diff.outputs.mac }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # Does this change reach the Mac app? macOS minutes cost money in a private repository, so only then does the
+      # mac job run. A pull request compares with its base branch; a push to main compares the push's earlier commit
+      # with its new one. A push with no earlier commit, or one git cannot compare, runs the mac job.
+      - name: Does the change reach the Mac app
+        id: diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            base="origin/$BASE_REF...HEAD"
+          elif [ -n "$BEFORE" ] && [ -n "${BEFORE//0/}" ]; then
+            base="$BEFORE..HEAD"
+          else
+            base=""
+          fi
+          # git diff exits 1 on a change and 128 on an unknown commit: both run the mac job.
+          if [ -z "$base" ] || ! git diff --quiet "$base" -- mac package.json package-lock.json .github/workflows/ci.yml; then
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -103,70 +129,26 @@ jobs:
           size=$(npm pack --dry-run --json --ignore-scripts | node -p 'Math.ceil(JSON.parse(require("fs").readFileSync(0,"utf8"))[0].size/1024)')
           echo "packed size ${size} KB (limit ${SIZE_LIMIT_KB} KB)"
           [ "$size" -le "$SIZE_LIMIT_KB" ]
-
-  audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
       - run: npm audit --audit-level=high
 
-  # Does this change reach the Mac app? macOS minutes cost money in a private repository, so only then does the
-  # mac job take a macOS runner. A pull request compares with its base branch; a push to main compares the push's
-  # earlier commit with its new one. A push with no earlier commit, or one git cannot compare, runs the mac job.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      mac: ${{ steps.diff.outputs.mac }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: diff
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -n "$BASE_REF" ]; then
-            base="origin/$BASE_REF...HEAD"
-          elif [ -n "$BEFORE" ] && [ -n "${BEFORE//0/}" ]; then
-            base="$BEFORE..HEAD"
-          else
-            base=""
-          fi
-          # git diff exits 1 on a change and 128 on an unknown commit: both run the mac job.
-          if [ -z "$base" ] || ! git diff --quiet "$base" -- mac package.json package-lock.json .github/workflows/ci.yml; then
-            echo "mac=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "mac=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  # The Mac app: build, test, wrap and picture it. The job always runs, as the ci job fails on a skipped one.
+  # The Mac app: build, test, wrap and picture it. It runs only when the change reaches the Mac app; the ci job
+  # accepts it skipped only then.
   mac:
-    needs: changes
-    runs-on: ${{ needs.changes.outputs.mac == 'true' && 'macos-26' || 'ubuntu-latest' }}
+    needs: package
+    if: needs.package.outputs.mac == 'true'
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        if: needs.changes.outputs.mac == 'true'
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.mac == 'true'
-        run: swift build --package-path mac
-      - if: needs.changes.outputs.mac == 'true'
-        run: swift test --package-path mac
+      - run: swift build --package-path mac
+      - run: swift test --package-path mac
       - name: Wrap the app and picture every screen
-        if: needs.changes.outputs.mac == 'true'
         run: |
           bash mac/bundle.sh build
           swift run --package-path mac virama-pictures mac/design build/pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: needs.changes.outputs.mac == 'true'
         with:
           name: mac-pictures
           path: build/pictures
@@ -174,13 +156,18 @@ jobs:
 
   ci:
     if: always()
-    needs: [test, package, audit, changes, mac]
+    needs: [test, package, mac]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          TEST: ${{ needs.test.result }}
+          PACKAGE: ${{ needs.package.result }}
+          MAC: ${{ needs.mac.result }}
+          MAC_NEEDED: ${{ needs.package.outputs.mac }}
         run: |
-          # A failed, cancelled or skipped job fails this check: a cancelled job is not a pass.
-          echo "results: $RESULTS"
-          case "$RESULTS" in *failure*|*cancelled*|*skipped*) exit 1 ;; esac
+          # A failed, cancelled or skipped job fails this check: a cancelled job is not a pass. The one exception is
+          # the mac job, skipped because the package job found the change does not reach the Mac app.
+          echo "test: $TEST, package: $PACKAGE, mac: $MAC (needed: $MAC_NEEDED)"
+          [ "$TEST" = success ] && [ "$PACKAGE" = success ] || exit 1
+          [ "$MAC" = success ] || { [ "$MAC" = skipped ] && [ "$MAC_NEEDED" = false ]; }
