@@ -58,6 +58,15 @@ try {
 	process.exit(2);
 }
 const { values: flags, positionals } = parsed;
+// A window value that is not a positive number of hours or a date stops the command, so it never reads a wrong window.
+const watchHours = positionals[0] === "watch" && flags.history ? positionals[1] : undefined;
+const badValue =
+	[flags.hours, watchHours].find((h) => h !== undefined && !(Number(h) > 0 && Number.isFinite(Number(h)))) ??
+	(flags.since !== undefined && Number.isNaN(Date.parse(flags.since)) ? flags.since : undefined);
+if (badValue !== undefined) {
+	console.error(`virama: not a valid --hours, --history or --since value: ${badValue}\n${USAGE}`);
+	process.exit(2);
+}
 // watch and history start on a clean screen (and clear the scrollback), so earlier output does not mix in.
 const clearScreen = () => {
 	if (process.stdout.isTTY) process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
