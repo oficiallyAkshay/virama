@@ -12,7 +12,8 @@
 # The app and the disk image are signed with the Developer ID Application certificate, notarized and stapled, so
 # Gatekeeper opens them with no warning. Secrets live only in the `release` environment: MACOS_SIGN_P12_BASE64,
 # MACOS_SIGN_P12_PASSWORD (the certificate and its key), ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID (the App Store Connect
-# API key that notarytool uses). A dry run signs and notarizes too, and publishes nothing.
+# API key that notarytool uses). The `signing` job checks the five first: when one is unset, the run ends green with a
+# notice that names it and builds nothing. A dry run signs and notarizes too, and publishes nothing.
 # Dry run (builds and checks, publishes nothing): gh workflow run app-release.yml -f dry_run=true
 name: app-release
 
@@ -96,9 +97,39 @@ jobs:
           echo "::notice::app release due: v$VERSION from ${SHA:0:7} (dry run: $DRY)"
           { echo "due=true"; echo "version=$VERSION"; echo "sha=$SHA"; } >> "$GITHUB_OUTPUT"
 
-  release:
+  signing:
     needs: decide
     if: ${{ needs.decide.outputs.due == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          MACOS_SIGN_P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
+          MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          MISSING=""
+          for NAME in MACOS_SIGN_P12_BASE64 MACOS_SIGN_P12_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
+            [ -n "${!NAME}" ] || MISSING="$MISSING $NAME"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::notice::app release skipped: the release environment has no$MISSING"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: [decide, signing]
+    if: ${{ needs.decide.outputs.due == 'true' && needs.signing.outputs.ready == 'true' }}
     runs-on: macos-26
     timeout-minutes: 330  # the first notarization of a new developer account can take hours; later ones take minutes
     environment: release
@@ -139,7 +170,6 @@ jobs:
           MACOS_SIGN_P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
         run: |
-          [ -n "$MACOS_SIGN_P12_BASE64" ] && [ -n "$MACOS_SIGN_P12_PASSWORD" ] || { echo "::error::the signing secrets are not set in the release environment"; exit 1; }
           KEYCHAIN_UNLOCK="$(openssl rand -base64 24)"
           printf '%s' "$MACOS_SIGN_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
           security create-keychain -p "$KEYCHAIN_UNLOCK" "$KEYCHAIN"
@@ -160,7 +190,6 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          [ -n "$ASC_KEY_P8" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] || { echo "::error::the notarization secrets are not set in the release environment"; exit 1; }
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/notary.p8"
           APP="build/$APP_NAME.app"
           codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$EXPECTED_SHA1" "$APP"
