@@ -170,9 +170,9 @@
       vFast.textContent = Math.round(Math.min(t, F.turn)) + ' s'; vSlow.textContent = Math.round(t) + ' s';
     });
   }
-  var loop3 = null;
+  var counted3 = false;
   if (reduce) { tFast.style.width = (F.turn / F.off.worst * 100) + '%'; tSlow.style.width = '100%'; }
-  else seen($('b3'), function (on) { clearInterval(loop3); if (on) { turns(); loop3 = setInterval(turns, F.off.worst * 100 + 2200); } }, .4);
+  else seen($('b3'), function (on) { if (on && !counted3) { counted3 = true; turns(); } }, .4);
 
   // Beat 4: the chart with Virama on, and Virama's own lines in its own window.
   var feed = $('feed');
