@@ -172,3 +172,13 @@ test("config reads its key and value as the words after the command", () => {
 	assert.equal(r.stdout.trim(), "85");
 	assert.equal(run(h, ["config", "highMark"]).stdout.trim(), "85");
 });
+
+test("a bad --hours, --history or --since value exits 2 with the usage", () => {
+	const h = home();
+	for (const args of [["history", "--hours", "abc"], ["watch", "--history", "abc"], ["report", "--since", "nonsense"]]) {
+		const r = run(h, args);
+		assert.equal(r.status, 2, `${args.join(" ")}: ${r.stderr}`);
+		assert.match(r.stderr, /usage: virama/, args.join(" "));
+		assert.doesNotMatch(r.stderr, /RangeError/, args.join(" "));
+	}
+});
