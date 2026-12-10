@@ -129,7 +129,8 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 .group li { display: flex; align-items: center; gap: 10px; border: 1px solid var(--ink); background: #fff; padding: 11px 14px; font-weight: 600; font-size: 15px; }
 .group li img, .group li i, .group li .win-logo { width: 20px; height: 20px; flex: none; }
 .group li i { font: 700 13px/20px var(--mono); font-style: normal; text-align: center; }
-.group li.off { border-style: dashed; color: #9a9a96; background: transparent; }
+.group li.off { border-style: dashed; color: #70706c; background: transparent; }
+.group li .soon { font: 400 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; }
 .group li.off img { opacity: .4; }
 .contrib { display: inline-flex; gap: 8px; margin-top: 28px; font-weight: 600; font-size: 17px; text-decoration: none; border-bottom: 2px solid var(--ink); padding-bottom: 2px; }
 .contrib:hover { color: var(--green); border-color: var(--green); }
