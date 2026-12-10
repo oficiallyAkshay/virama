@@ -137,7 +137,7 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 /* closing section: ink, full width, the agents running free */
 .close { background: var(--ink); color: #fff; }
 .cl-in { max-width: 1360px; margin: 0 auto; padding: min(18vh, 162px) 40px min(16vh, 144px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 64px; align-items: center; }
-.close h2 { font-size: clamp(46px, 6.4vw, 100px); line-height: .95; letter-spacing: -.055em; font-weight: 600; margin: 0 0 24px; }
+.close h2 { font-size: clamp(46px, 6.4vw, 62px); line-height: .95; letter-spacing: -.055em; font-weight: 600; margin: 0 0 24px; }
 .close h2 span { color: #8d929b; }
 .cl-sub { font-size: 18px; color: #b9b9b5; margin: 0 0 32px; }
 .close .dl { background: #fff; color: var(--ink); border-color: #fff; }
@@ -183,6 +183,7 @@ footer .ffb { margin-top: 24px; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .after { grid-template-columns: minmax(0, 1fr); }
   .feedwin { min-height: 300px; }
+  .cl-in { grid-template-columns: minmax(0, 1fr); gap: 36px; }
 }
 @media (max-width: 760px) {
   .top { padding: 12px 18px; }
@@ -197,7 +198,7 @@ footer .ffb { margin-top: 24px; }
   .tv { font-size: 34px; }
   .lanes, .groups { grid-template-columns: minmax(0, 1fr); }
   .feed { font-size: 9.5px; }
-  .cl-in { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: min(14vh, 140px) 20px min(12vh, 120px); }
+  .cl-in { padding: min(14vh, 140px) 20px min(12vh, 120px); }
   .vtree { padding: 22px 20px; }
   .tstep { flex-wrap: wrap; row-gap: 2px; }
   .tstep small { flex-basis: 100%; padding-left: 28px; }
