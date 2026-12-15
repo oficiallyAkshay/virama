@@ -32,7 +32,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@oficiallyakshay/trash-panda": "0.1.1",
+    "@oficiallyakshay/trash-panda": "0.1.2",
     "ink": "8.0.0",
     "react": "19.3.1",
     "update-notifier": "7.3.1"
