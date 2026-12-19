@@ -1,0 +1,18 @@
+{
+  "badge": "125 (7d) \u2022 341 (all-time)",
+  "last7": 125,
+  "last7_short": "125",
+  "metric": "clones",
+  "repo": "oficiallyAkshay/virama",
+  "schema": 1,
+  "since": "2026-11-25",
+  "total": 341,
+  "total_short": "341",
+  "updated": "2026-12-19",
+  "window": {
+    "count": 341,
+    "days": 14,
+    "uniques": 84
+  },
+  "window_short": "341"
+}
