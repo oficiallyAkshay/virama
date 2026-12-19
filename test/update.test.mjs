@@ -1,14 +1,14 @@
 // virama update, the notice and the automatic update. Every test uses stand-ins for the registry, npm and
 // launchctl: nothing here reaches the network or loads a launchd job.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { agentPath, jobNode, MIN_NODE, plist, readAgent } from "../src/agent.mjs";
 import { resolveConfig } from "../src/config.mjs";
 import { createDaemon } from "../src/daemon.mjs";
-import { DAY_MS, execRun, isAlive, isNewer, loadNotifier, maybeAutoUpdate, npmCommand, RECORD, readUpdateJson, showNotice, takeLock, update, writeUpdateJson } from "../src/update.mjs";
+import { DAY_MS, execRun, isAlive, isNewer, loadNotifier, maybeAutoUpdate, noticeText, npmCommand, RECORD, readUpdateJson, showNotice, takeLock, update, writeUpdateJson } from "../src/update.mjs";
 
 const SAVED_NODE = "/opt/node22/bin/node";
 const quiet = { log: () => {}, err: () => {} };
@@ -34,7 +34,7 @@ function world({ settings = {}, version = "1.0.0", config = true } = {}) {
  * Stand-ins for npm and launchctl. `latest` is what the registry names; the install writes a new copy into the
  * staging folder; a restart writes live.json unless `live` is false. `t` is the clock; `sleep` moves it.
  */
-function fakes(w, { latest = "1.1.0", installed = latest, trashPanda = null, trashPandaHave = trashPanda, live = true, failInstall = false, failLaunchctl = false, view = null } = {}) {
+function fakes(w, { latest = "1.1.0", installed = latest, liveVersion = installed, trashPanda = null, trashPandaHave = trashPanda, live = true, failInstall = false, failLaunchctl = false, view = null } = {}) {
 	const calls = [];
 	const clock = { t: Date.parse("2026-12-03T10:00:00Z") };
 	const exec = async (cmd, args) => {
@@ -54,7 +54,7 @@ function fakes(w, { latest = "1.1.0", installed = latest, trashPanda = null, tra
 		}
 		if (cmd === "launchctl") {
 			if (failLaunchctl) return { code: 5, stdout: "", stderr: "Input/output error\n" };
-			if (live && (args[0] === "kickstart" || args[0] === "bootstrap")) writeFileSync(w.cfg.livePath, JSON.stringify({ at: new Date(clock.t + 1000).toISOString() }));
+			if (live && (args[0] === "kickstart" || args[0] === "bootstrap")) writeFileSync(w.cfg.livePath, JSON.stringify({ at: new Date(clock.t + 1000).toISOString(), version: liveVersion }));
 			return { code: 0, stdout: "", stderr: "" };
 		}
 		throw new Error(`unexpected ${cmd}`);
@@ -118,6 +118,17 @@ test("no notice without a terminal, in --json or with the notifier off", async (
 	assert.equal(on.made[0].shown.message, text);
 	assert.equal(on.made[0].shown.defer, false, "shown now, last after the command");
 	assert.equal(readUpdateJson(w.cfg.updatePath).latest, "1.1.0");
+
+	// A global npm install: the notice names the npm command and the restart, never virama update.
+	const npmNotice = noticeText({ current: "1.0.0", latest: "1.1.0", record: { ...RECORD }, npm: true });
+	assert.match(npmNotice, /npm install --global virama@latest/);
+	assert.match(npmNotice, /launchctl kickstart -k gui\/\$\(id -u\)\/dev\.virama/);
+	assert.doesNotMatch(npmNotice, /virama update/);
+	const npmRoot = join(w.home, "g", "lib", "node_modules", "virama");
+	mkdirSync(npmRoot, { recursive: true });
+	writeFileSync(join(npmRoot, "package.json"), JSON.stringify({ name: "virama", version: "1.0.0" }));
+	const viaNpm = fakeNotifier({ current: "1.0.0", latest: "1.1.0" });
+	assert.match(await showNotice({ ...base, root: npmRoot, argv: ["status"], env: {}, isTTY: true, notifierImpl: viaNpm.factory }), /npm install --global virama@latest/);
 
 	// A failed check prints nothing.
 	const broken = async () => {
@@ -196,6 +207,15 @@ test("a failed update puts the old copy and its job file back", async () => {
 	assert.equal(existsSync(`${gone.app}.old`), false);
 	assert.equal(readFileSync(gone.jobPath, "utf8"), gone.saved);
 	assert.match(readUpdateJson(gone.cfg.updatePath).lastError, /ENOENT/);
+
+	// The old daemon writes one more fresh live.json before it stops: its version is not the new one, so the update fails.
+	const stale = world();
+	const old = fakes(stale, { liveVersion: "1.0.0" });
+	assert.equal(await update(old.opts), 1);
+	assert.equal(appVersion(stale), "1.0.0", "the old copy is back in place");
+	assert.equal(readFileSync(stale.jobPath, "utf8"), stale.saved);
+	assert.equal(readUpdateJson(stale.cfg.updatePath).lastResult, "failed");
+	assert.match(readUpdateJson(stale.cfg.updatePath).lastError, /1\.1\.0 wrote no live\.json within 30 seconds/);
 
 	// A reload that fails, and fails again on the way back, is reported with both causes.
 	const w2 = world();
@@ -433,6 +453,18 @@ test("an update stops when there is no job, or the job runs a checkout it cannot
 	assert.equal(await update({ ...g.opts, err: (m) => errs2.push(m) }), 1);
 	assert.match(errs2[0], /does not manage/);
 	assert.equal(g.calls.length, 0);
+	// A global npm install: the refusal names the npm command that updates it and the command that restarts the job.
+	const w3 = world();
+	const npmApp = join(w3.home, "lib", "node_modules", "virama");
+	mkdirSync(join(w3.home, "lib", "node_modules"), { recursive: true });
+	renameSync(w3.app, npmApp);
+	writeFileSync(w3.jobPath, plist({ node: SAVED_NODE, script: join(npmApp, "bin", "virama.mjs"), config: w3.configPath, logPath: join(w3.home, "virama.log") }));
+	const n = fakes(w3);
+	const errs3 = [];
+	assert.equal(await update({ ...n.opts, err: (m) => errs3.push(m) }), 1);
+	assert.match(errs3[0], /npm install --global virama@latest/);
+	assert.match(errs3[0], /launchctl kickstart -k gui\/\$\(id -u\)\/dev\.virama/);
+	assert.equal(n.calls.length, 0);
 	assert.equal(readAgent(join(w.home, "none.plist")), null);
 });
 

@@ -1,7 +1,8 @@
 // `virama watch`: the whole window. Title on top, the incident feed in the middle, the live boxes at the bottom.
 // Every number on screen comes from Virama itself (its live file and its action log): the screen never samples on its own.
 
-import { closeSync, openSync, readSync, statSync, watch as fsWatch } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, watch as fsWatch } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Box, Text, render, useApp, useInput, useStdin, useWindowSize } from "ink";
 import React, { useEffect, useRef, useState } from "react";
 import { readProcesses } from "../proc.mjs";
@@ -10,6 +11,8 @@ import { liveMaxAgeMs, parseLog as parse, readJson as readLive, readLog, readRec
 import { PRESSURE, bar, clock as clockOf, createFormatter, diskBar, diskColor, formatBytes, since, updateNotice } from "./format.mjs";
 
 const h = React.createElement;
+// A global npm install, which `virama update` refuses: the update line names npm instead.
+const NPM_INSTALL = fileURLToPath(import.meta.url).split("/").includes("node_modules");
 // Four colours only: red = hot or wrong, yellow = Virama acted or is about to, green = fine, gray = everything else.
 const LEVEL = { green: "green", yellow: "yellow", red: "red" };
 // The HOT mark turns one frame per redraw (once a second), so it adds no frames of its own.
@@ -312,7 +315,7 @@ export function App({ cfg, logPath, replayFrom }) {
 		const t = setInterval(() => setUpdate(readLive(cfg.updatePath)), UPDATE_EVERY_MS);
 		return () => clearInterval(t);
 	}, [cfg.updatePath]);
-	const notice = updateNotice(update);
+	const notice = updateNotice(update, { npm: NPM_INSTALL });
 
 	// Virama writes its live file every reading; older than three readings (a minute at least) means it is not running.
 	const down = !live || now - Date.parse(live.at) > liveMaxAgeMs(cfg.intervalSec);
