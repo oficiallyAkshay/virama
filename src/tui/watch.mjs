@@ -1,7 +1,7 @@
 // `virama watch`: the whole window. Title on top, the incident feed in the middle, the live boxes at the bottom.
 // Every number on screen comes from Virama itself (its live file and its action log): the screen never samples on its own.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, watch as fsWatch } from "node:fs";
+import { closeSync, openSync, readSync, statSync, watch as fsWatch } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Box, Text, render, useApp, useInput, useStdin, useWindowSize } from "ink";
 import React, { useEffect, useRef, useState } from "react";
