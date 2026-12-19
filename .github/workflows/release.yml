@@ -4,21 +4,21 @@
 # and audited; that environment may have no required reviewers (the dispatching login is
 # the owner's and the self-review rule would block it). The owner's approval is not in
 # GitHub: the release decision records its result and release.mjs runs its checks before
-# it dispatches this workflow.
+# it dispatches this workflow. There is no per-release hash approval: the owner removed it on 2026-12-19.
 #
 # Setup once per package (owner): npm trusted publisher = this repo + this file;
 # GitHub environment "release" (no reviewer and no wait timer are required).
 # Flow: the leak scan runs before release on the publisher's own machine, on the record-start
 # commit, and the release record holds its result; release.mjs refuses without it. release.mjs
 # dispatches with the record-start commit (input commit); the check job refuses unless it is the
-# commit the workflow runs on, the build job prints the tarball hash, then release.mjs dispatches
-# with that recorded hash. A different commit or a different tarball cannot publish.
+# commit the workflow runs on, the build job builds the tarball, the publish job publishes it, and
+# the verify job proves the registry holds that tarball (dist.integrity) under latest.
 #
 # Action tags are pinned to full commit SHAs, each resolved from the action's own repo with
 # `gh api repos/<owner>/<repo>/tags` and confirmed with `.../commits/<sha>`. Re-resolve them on
 # each template update.
-# The publish job puts the version straight on latest: the approved-hash check before it proves the
-# tarball, so no separate dist-tag move runs and the trusted publisher needs no dist-tag permission.
+# The publish job puts the version straight on latest, so no separate dist-tag move runs and the
+# trusted publisher needs no dist-tag permission.
 # npm setup: the publish job installs npm 11.21.0 first, because trusted publishing needs npm 11.5.1 or later.
 # The build job refuses unless package.json version equals the tag without its leading v.
 name: release
@@ -33,9 +33,6 @@ on:
           - preflight
           - release
         default: preflight
-        required: false
-      artifact_sha256:
-        description: sha256 of the tarball the owner approved (needed only in release mode)
         required: false
       commit:
         description: full 40-character commit this release is for (the record-start commit); the run fails if it is another commit
@@ -65,6 +62,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sha256: ${{ steps.hash.outputs.sha256 }}
+      integrity: ${{ steps.hash.outputs.integrity }}
+      name: ${{ steps.hash.outputs.name }}
+      version: ${{ steps.hash.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -85,6 +85,10 @@ jobs:
           h=$(sha256sum "$f" | cut -d' ' -f1)
           echo "tarball sha256 $h"
           echo "sha256=$h" >> "$GITHUB_OUTPUT"
+          echo "integrity=sha512-$(openssl dgst -sha512 -binary "$f" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
+          tar -xzOf "$f" package/package.json > "$RUNNER_TEMP/package.json"
+          echo "name=$(node -p 'require(process.argv[1]).name' "$RUNNER_TEMP/package.json")" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/package.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tarball
@@ -95,6 +99,10 @@ jobs:
     if: ${{ inputs.mode == 'release' }}
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      integrity: ${{ needs.build.outputs.integrity }}
+      name: ${{ needs.build.outputs.name }}
+      version: ${{ needs.build.outputs.version }}
     permissions:
       contents: read
       id-token: write
@@ -106,14 +114,42 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+          registry-url: https://registry.npmjs.org
       - name: Install npm 11.21.0 (trusted publishing needs 11.5.1 or later)
         run: npm install -g npm@11.21.0
-      - name: Refuse unless the tarball is the approved one
-        env:
-          APPROVED: ${{ inputs.artifact_sha256 }}
-        run: |
-          f=$(ls dist/*.tgz)
-          h=$(sha256sum "$f" | cut -d' ' -f1)
-          if [ "$h" != "$APPROVED" ]; then echo "refused: tarball sha256 differs from the approved hash"; exit 1; fi
       - name: Publish to latest with provenance
         run: npm publish dist/*.tgz --provenance --access public
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Verify the registry holds the built tarball under latest
+        env:
+          PKG_NAME: ${{ needs.publish.outputs.name }}
+          PKG_VERSION: ${{ needs.publish.outputs.version }}
+          EXPECTED: ${{ needs.publish.outputs.integrity }}
+        run: |
+          if [ -z "$PKG_NAME" ] || [ -z "$PKG_VERSION" ] || [ -z "$EXPECTED" ]; then echo "failed: the publish job gave no name, version or integrity"; exit 1; fi
+          got=""
+          for try in $(seq 1 18); do # up to 3 minutes: npm listed a new version after more than 50 seconds on 2026-12-05
+            got=$(npm view "$PKG_NAME@$PKG_VERSION" dist.integrity 2>/dev/null || true)
+            [ -n "$got" ] && break
+            sleep 10
+          done
+          if [ -z "$got" ]; then echo "failed: the registry does not hold this version"; exit 1; fi
+          if [ "$got" != "$EXPECTED" ]; then echo "failed: the registry integrity differs from the built tarball"; exit 1; fi
+          latest=""
+          for try in $(seq 1 18); do # up to 3 minutes: npm listed a new version after more than 50 seconds on 2026-12-05
+            latest=$(npm view "$PKG_NAME" dist-tags.latest 2>/dev/null || true)
+            [ "$latest" = "$PKG_VERSION" ] && break
+            sleep 10
+          done
+          if [ "$latest" != "$PKG_VERSION" ]; then echo "failed: latest is ${latest:-not set}, not $PKG_VERSION"; exit 1; fi
+          echo "verified: $PKG_NAME@$PKG_VERSION is latest and its integrity equals the built tarball"

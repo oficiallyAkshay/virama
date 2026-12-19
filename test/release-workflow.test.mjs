@@ -13,3 +13,10 @@ test("a release publishes straight to latest with no dist-tag move", () => {
 	assert.doesNotMatch(publish, /--tag/, "the publish lands on latest, not another tag");
 	assert.match(publish, /--provenance/);
 });
+
+test("a release needs no approved hash, and verify proves the registry holds the built tarball", () => {
+	assert.doesNotMatch(yml, /artifact_sha256|approved hash|tarball is the approved one/);
+	assert.match(steps, /^\s{2}verify:\n\s{4}needs: publish/m);
+	assert.match(steps, /npm view [^\n]*dist\.integrity/);
+	assert.match(steps, /npm view [^\n]*dist-tags\.latest/);
+});
