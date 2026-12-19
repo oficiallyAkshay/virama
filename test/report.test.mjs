@@ -98,3 +98,18 @@ test("an app that refused the quit is not counted as quit", () => {
 	];
 	assert.deepEqual(stepIns(lines)[0].appsQuit, ["Slack"]);
 });
+
+test("every lever that ends work counts toward ended, and a cap or dry-run resume is not counted", () => {
+	const lines = [
+		L("50:00.000", { action: "verdict", verdict: "hot", cpu: 99, pressure: 4, cause: "memory" }),
+		L("50:01.000", { action: "end-dead-work", result: "ended orphan", processes: 4, runs: [{ run: "tsc", processes: 4 }] }),
+		L("50:02.000", { action: "end-leftover-tests", result: "ended", processes: 3, runs: [{ run: "node", processes: 3 }] }),
+		L("50:03.000", { action: "end-idle-tool-servers", result: "dry-run", runs: [{ run: "mcp", processes: 2 }] }),
+		L("50:04.000", { action: "resume", why: "cap", kind: "x", run: "jest", processes: 2 }),
+		L("50:05.000", { action: "resume", why: "cool", result: "dry-run", paused: 1 }),
+	];
+	const [ep] = stepIns(lines);
+	assert.equal(ep.ended, 7);
+	assert.deepEqual(ep.acts.map((a) => a.what), ["tsc", "node"]);
+	assert.equal(ep.resumed + ep.lost, 0);
+});
