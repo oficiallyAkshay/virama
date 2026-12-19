@@ -208,6 +208,7 @@ if (cmd === "run") {
 	if (flags["spotlight-exclusions"]) {
 		const { path: rule } = installSpotlight({ dir: mkdtempSync(join(tmpdir(), "virama-")) });
 		console.log(`wrote ${rule}: Virama may add folders to Spotlight's exclusions, and only that, as root`);
+		makeLogger(cfg, { write() {} })({ action: "spotlight-rule", result: "installed" });
 	}
 } else {
 	console.error(USAGE);

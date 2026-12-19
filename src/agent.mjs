@@ -109,18 +109,34 @@ export function installSudoers({ user = process.env.USER, dir, run = runShown, p
 
 export const SPOTLIGHT_SUDOERS_PATH = "/etc/sudoers.d/virama-spotlight";
 
-/** The root-owned Spotlight helper first, then the rule that names it alone. */
+const shellQuote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+const appleQuote = (s) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+
+/**
+ * The root-owned Spotlight helper first, then the rule that names it alone. The root steps run as one script
+ * behind the macOS admin prompt: the person types the password once, into macOS, and nothing stores it.
+ */
 export function installSpotlight({ user = process.env.USER, home = process.env.HOME, dir, run = runShown }) {
-	sudoersRule(user); // a bad user name stops here, before anything is written
-	const tmp = join(dir, basename(HELPER_PATH));
-	writeFileSync(tmp, helperScript({ user, home: realpathSync(home) }));
+	const rule = sudoersRule(user, HELPER_PATH); // a bad user name stops here, before anything is written
+	const helper = join(dir, basename(HELPER_PATH));
+	const sudoers = join(dir, `${basename(SPOTLIGHT_SUDOERS_PATH)}.sudoers`);
+	writeFileSync(helper, helperScript({ user, home: realpathSync(home) }));
+	writeFileSync(sudoers, rule, { mode: 0o440 });
+	const steps = [
+		["/bin/mkdir", "-p", dirname(HELPER_PATH)],
+		["/usr/bin/install", "-m", "0755", "-o", "root", "-g", "wheel", helper, HELPER_PATH],
+		// visudo checks the rule before it is moved into place: a broken sudoers file can stop sudo on the whole Mac.
+		["/usr/sbin/visudo", "-cf", sudoers],
+		["/usr/bin/install", "-m", "0440", "-o", "root", "-g", "wheel", sudoers, SPOTLIGHT_SUDOERS_PATH],
+	];
+	const line = steps.map((argv) => argv.map(shellQuote).join(" ")).join(" && ");
 	try {
-		run(["sudo", "/bin/mkdir", "-p", dirname(HELPER_PATH)]);
-		run(["sudo", "/usr/bin/install", "-m", "0755", "-o", "root", "-g", "wheel", tmp, HELPER_PATH]);
+		run(["osascript", "-e", `do shell script ${appleQuote(line)} with prompt "Virama asks for your password once, to keep code folders out of Spotlight." with administrator privileges`]);
 	} finally {
-		rmSync(tmp, { force: true });
+		rmSync(helper, { force: true });
+		rmSync(sudoers, { force: true });
 	}
-	return installSudoers({ user, dir, run, path: SPOTLIGHT_SUDOERS_PATH, command: HELPER_PATH });
+	return { path: SPOTLIGHT_SUDOERS_PATH, steps };
 }
 
 /** Put `virama` on the PATH: a link in ~/.local/bin to this script. Returns the link and whether that folder is on the PATH. */
