@@ -73,7 +73,7 @@
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(100) + '" y2="' + sy(100) + '" stroke="#e4e4e1"/>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + CY0 + '" y2="' + CY0 + '" stroke="#0d0d0d"/>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(D.high) + '" y2="' + sy(D.high) + '" stroke="#e5372e" stroke-width="1.2"/>');
-    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.high) - 6) + '" font-size="' + fs(11) + '" fill="#e5372e" text-anchor="end">high mark ' + D.high + '%</text>');
+    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.high) - 6) + '" font-size="' + fs(11) + '" fill="#d42e26" text-anchor="end">high mark ' + D.high + '%</text>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(D.low) + '" y2="' + sy(D.low) + '" stroke="#6b6b6b" stroke-dasharray="4 4"/>');
     h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.low) + 3 + fs(11)) + '" font-size="' + fs(11) + '" fill="#6b6b6b" text-anchor="end">low mark ' + D.low + '%</text>');
     // the curve without Virama stays as a ghost once Virama is on
@@ -88,8 +88,8 @@
       h.push('<path d="' + held + '" fill="rgba(29,138,69,.28)"/>');
       h.push('<path d="' + later + '" fill="rgba(13,13,13,.10)"/>');
       h.push('<path d="' + path(D.off.cpu, D.end) + '" fill="none" stroke="#e5372e" stroke-opacity=".55" stroke-width="2" stroke-dasharray="5 4"/>');
-      h.push('<text x="' + sx(176) + '" y="' + (sy(100) - 7) + '" font-size="' + fs(12) + '" fill="#e5372e" ' + halo + 'text-anchor="end">without Virama</text>');
-      if (T > 150) h.push('<text x="' + sx(150) + '" y="' + sy(84) + '" font-size="' + fs(14) + '" font-weight="700" fill="#1d8a45" ' + halo + 'text-anchor="middle">held back</text>');
+      h.push('<text x="' + sx(176) + '" y="' + (sy(100) - 7) + '" font-size="' + fs(12) + '" fill="#d42e26" ' + halo + 'text-anchor="end">without Virama</text>');
+      if (T > 150) h.push('<text x="' + sx(150) + '" y="' + sy(84) + '" font-size="' + fs(14) + '" font-weight="700" fill="#18803f" ' + halo + 'text-anchor="middle">held back</text>');
       if (T > 260) h.push('<text x="' + sx(268) + '" y="' + sy(30) + '" font-size="' + fs(12) + '" fill="#444" ' + halo + 'text-anchor="middle">bulk work runs later, in quiet time</text>');
     }
     var d = path(S.cpu, T);
@@ -103,7 +103,7 @@
       // At the top, beside the notes there; with larger fonts it would cover them, so it sits at the foot of the CPU area.
       var by = k > 1 ? CY0 - fs(12) - 14 : 8;
       h.push('<line x1="' + sx(lowerAt) + '" x2="' + sx(lowerAt) + '" y1="14" y2="' + GY + '" stroke="#1d8a45" stroke-width="1.4" stroke-dasharray="3 3"/>');
-      h.push('<rect x="' + (sx(lowerAt) + 6) + '" y="' + by + '" width="' + (Math.ceil(15 * .6 * fs(12)) + 20) + '" height="' + (fs(12) + 8) + '" fill="#1d8a45"/><text x="' + (sx(lowerAt) + 14) + '" y="' + (by + fs(12) + 2) + '" font-size="' + fs(12) + '" fill="#fff">Virama steps in</text>');
+      h.push('<rect x="' + (sx(lowerAt) + 6) + '" y="' + by + '" width="' + (Math.ceil(15 * .6 * fs(12)) + 20) + '" height="' + (fs(12) + 8) + '" fill="#18803f"/><text x="' + (sx(lowerAt) + 14) + '" y="' + (by + fs(12) + 2) + '" font-size="' + fs(12) + '" fill="#fff">Virama steps in</text>');
     }
     // lanes
     var slowAt = D.facts.turn * 1.25;
@@ -125,13 +125,13 @@
       var said = 'this turn takes ' + D.facts.off.worst + ' s, not ' + D.facts.turn + ' s', bw = Math.round(said.length * .6 * fs(13)) + 20, e = (fs(13) - 13) / 2;
       var wy = AG0 + AGG * WORST.i, wx = Math.min(sx(WORST.to) + 10, X1 - bw - 4);
       h.push('<rect x="' + (sx(WORST.from) - 1) + '" y="' + (wy - 3) + '" width="' + (sx(WORST.to) - sx(WORST.from) + 2) + '" height="18" fill="none" stroke="#e5372e" stroke-width="1.6"/>');
-      h.push('<rect x="' + wx + '" y="' + (wy - 6 - e) + '" width="' + bw + '" height="' + (24 + 2 * e) + '" fill="#e5372e"/>');
+      h.push('<rect x="' + wx + '" y="' + (wy - 6 - e) + '" width="' + bw + '" height="' + (24 + 2 * e) + '" fill="#d42e26"/>');
       h.push('<text x="' + (wx + 10) + '" y="' + (wy + 10 + e) + '" font-size="' + fs(13) + '" font-weight="700" fill="#fff">' + said + '</text>');
     }
     S.runs.forEach(function (r, i) {
       var yy = LANE0 + LANEG * i, op = 1;
       var started = r.segs.length && r.segs[0].from <= T;
-      h.push('<text x="' + (X0 - 12) + '" y="' + (yy + 8 + (fs(12) - 12) * .35) + '" font-size="' + fs(12) + '" fill="' + (started ? '#0d0d0d' : '#b9b9b5') + '" text-anchor="end" opacity="' + op + '">' + esc(r.name) + '</text>');
+      h.push('<text x="' + (X0 - 12) + '" y="' + (yy + 8 + (fs(12) - 12) * .35) + '" font-size="' + fs(12) + '" fill="' + (started ? '#0d0d0d' : '#6b6b6b') + '" text-anchor="end" opacity="' + op + '">' + esc(r.name) + '</text>');
       r.segs.forEach(function (s) {
         if (s.from > T) return;
         var x = sx(s.from), w = sx(Math.min(s.to, T)) - x;

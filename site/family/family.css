@@ -60,8 +60,8 @@ a:hover .k-arr { transform: translateX(2px); color: var(--k-ink); }
 .ffb .k-star em { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-left: 1px solid var(--k-line); font-style: normal; font-weight: 400; color: var(--k-mute); font-variant-numeric: tabular-nums; }
 .ffb .k-star em svg { width: 11px; height: 11px; }
 /* A 24 px tap area; the negative margin keeps the footer's spacing as it was at 16 px. */
-.k-pow { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; gap: 5px; font-size: 11px; color: var(--k-mute) !important; opacity: .75; transition: opacity .2s; white-space: nowrap; }
-.k-pow:hover { opacity: 1; }
+.k-pow { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; gap: 5px; font-size: 11px; color: var(--k-mute) !important; transition: color .2s; white-space: nowrap; }
+.k-pow:hover { color: var(--k-ink) !important; }
 .ffb .k-pow svg.k-wm { width: auto; height: 8px; }
 
 /* Phone */
