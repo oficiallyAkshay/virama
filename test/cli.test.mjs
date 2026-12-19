@@ -148,6 +148,23 @@ test("an unknown flag is refused before the command acts", () => {
 	const r = run(home(), ["resume-all", "--dryrun"]);
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /virama: Unknown option '--dryrun'/);
+	assert.match(r.stderr, /usage: virama/);
+});
+
+for (const ask of [["--help"], ["-h"], ["help"]]) {
+	test(`${ask[0]} prints the usage to stdout and exits 0`, () => {
+		const r = run(home(), ask);
+		assert.equal(r.status, 0, r.stderr);
+		assert.match(r.stdout, /^usage: virama/);
+		assert.doesNotMatch(r.stdout + r.stderr, /Unknown option/);
+	});
+}
+
+test("--version prints the package.json version and exits 0", () => {
+	const r = run(home(), ["--version"]);
+	assert.equal(r.status, 0, r.stderr);
+	const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+	assert.equal(r.stdout.trim(), version);
 });
 
 test("status says Virama is not running when the live reading is old, and shows unreadable memory pressure", () => {
