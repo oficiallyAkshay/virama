@@ -1,7 +1,8 @@
 # Pages workflow template. Lives in the package's own repo only, as .github/workflows/pages.yml.
-# Deploys the static folder site/ to GitHub Pages by hand only. Pages starts only when the owner runs it:
-# there is no push or release trigger, so a package without site/, or a private repository where Pages is not enabled,
-# gets no failing run on every merge to main. Every step after the checkout is skipped unless site/index.html exists
+# Deploys the static folder site/ to GitHub Pages on every push to main that changes site/, and by hand.
+# The template ships with the manual trigger only, so a package without site/, or a private repository where Pages
+# is not enabled, gets no failing run on every merge to main. Virama is public and has site/, so it also deploys on
+# push, limited to site/** so a merge that leaves the site alone starts no deploy. Every step after the checkout is skipped unless site/index.html exists
 # (hashFiles needs the checkout and is not available in a job-level if, so the guard sits on each step).
 # Read-only token apart from the two permissions Pages needs; no secret, no publish.
 #
@@ -10,6 +11,10 @@
 name: pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
   workflow_dispatch:
 
 permissions:
