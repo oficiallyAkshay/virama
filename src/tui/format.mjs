@@ -1,8 +1,7 @@
 // Turns Virama's action log into the lines `virama watch` prints. Pure: no terminal, no clock.
 
-const TZ = "America/New_York";
-// 12-hour Eastern time; the screen names the zone once, in its title.
-export const clock = (iso, tz = TZ) => new Date(iso).toLocaleTimeString("en-US", { hour12: true, timeZone: tz });
+// 12-hour time in the system time zone (tz undefined), or in the zone a caller names.
+export const clock = (iso, tz) => new Date(iso).toLocaleTimeString("en-US", { hour12: true, timeZone: tz });
 
 export function since(ms) {
 	const s = Math.max(0, Math.round(ms / 1000));
@@ -63,7 +62,7 @@ export function updateNotice(u) {
 }
 
 /** Keeps the episode state that durations and totals need. Feed it log lines in order. */
-export function createFormatter({ tz = TZ, trashPanda = () => null } = {}) {
+export function createFormatter({ tz, trashPanda = () => null } = {}) {
 	let ep = null;
 	let key = 0;
 	const line = (kind, at, text, extra = {}) => ({

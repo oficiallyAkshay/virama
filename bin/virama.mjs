@@ -67,6 +67,8 @@ if (badValue !== undefined) {
 	console.error(`virama: not a valid --hours, --history or --since value: ${badValue}\n${USAGE}`);
 	process.exit(2);
 }
+// The log's times are UTC ISO text and are compared as text, so --since becomes that same form once, here.
+if (flags.since !== undefined) flags.since = new Date(flags.since).toISOString();
 // watch and history start on a clean screen (and clear the scrollback), so earlier output does not mix in.
 const clearScreen = () => {
 	if (process.stdout.isTTY) process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
