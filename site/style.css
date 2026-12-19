@@ -55,6 +55,11 @@ h1 { font-size: clamp(40px, 4.4vw, 66px); line-height: 1; letter-spacing: -.045e
 .screen { padding: 12px 14px; font: 11.6px/1.5 "SF Mono", Menlo, ui-monospace, monospace; white-space: pre; }
 .screen .r { height: 1.5em; }
 .screen b { font-weight: 700; }
+/* too narrow to scale with text at 11 px or more (sizes.js): the window at full size, cut at the right, scrolls sideways */
+.fit.crop { aspect-ratio: auto; }
+.fit.crop .frame { position: static; width: auto; height: auto; }
+.fit.crop .win { position: relative; }
+.fit.crop .screen { font-size: 11px; overflow-x: auto; }
 
 /* beats: one section each, its own heading and visual, a full screen of room */
 .beat { min-height: min(112vh, 1120px); max-width: 1360px; margin: 0 auto; padding: min(16vh, 144px) 40px min(12vh, 108px); display: flex; flex-direction: column; justify-content: center; gap: 40px; }
