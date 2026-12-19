@@ -7,27 +7,37 @@ import { test } from "node:test";
 import { installSpotlight } from "../src/agent.mjs";
 import { resolveConfig } from "../src/config.mjs";
 import { createDaemon, hotReport } from "../src/daemon.mjs";
-import { createSpotlight, excludeList, helperScript } from "../src/spotlight.mjs";
+import { codeFolders, createSpotlight, excludeList, helperScript } from "../src/spotlight.mjs";
 import { createFormatter } from "../src/tui/format.mjs";
 
 const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), "virama-spot-")));
 const dirs = (home, ...paths) => paths.map((p) => (mkdirSync(join(home, p), { recursive: true }), join(home, p)));
 
-/** A home with two repositories that hold worktrees, and look-alikes that must not be listed. */
+/** A home with code folders of each kind, and look-alikes that must not be listed. */
 function fixture() {
 	const home = scratch();
 	const tmp = scratch();
-	dirs(home, "code/app/.git", "code/app/.claude/worktrees", "work/deep/lib/.git", "work/deep/lib/.claude/worktrees", ".claude/worktrees", ".npm", ".cache");
+	dirs(home, "code/app/.git", "code/app/.claude/worktrees", "code/notes", "work/deep/lib/.git", "work/deep/lib/.claude/worktrees", ".claude/worktrees", ".npm", ".cache");
+	// A worktree root: every folder in it is a checkout (a linked worktree's .git is a file).
+	dirs(home, "wt/app/one", "wt/app/two/.git", "Desktop/repo/.git", "Desktop/photos", "dotfiles/.git");
+	writeFileSync(join(home, "wt/app/one/.git"), "gitdir: /elsewhere\n");
 	dirs(home, "code/no-git/.claude/worktrees", "code/node_modules/pkg/.git", "code/node_modules/pkg/.claude/worktrees", "wt.noindex/r/.git", "wt.noindex/r/.claude/worktrees");
-	const want = [join(home, ".cache"), join(home, ".claude"), join(home, ".npm"), join(home, "code/app/.claude/worktrees"), join(home, "work/deep/lib/.claude/worktrees"), tmp];
-	return { home, tmp, want: want.sort() };
+	const want = [".cache", ".claude", ".npm", "code/app", "Desktop/repo", "dotfiles", "work/deep", "wt/app"].map((p) => join(home, p));
+	return { home, tmp, want: [...want, tmp].sort() };
 }
 
-test("by default: each repository's .claude/worktrees, ~/.claude, ~/.npm, ~/.cache and the temp folder", async () => {
+test("by default: each folder of only git checkouts, else each checkout, then ~/.claude, ~/.npm, ~/.cache and the temp folder", async () => {
 	const { home, tmp, want } = fixture();
 	// A folder macOS will not list (privacy protection, permissions) is passed over.
 	chmodSync(dirs(home, "locked")[0], 0);
 	assert.deepEqual(await excludeList(resolveConfig({}, { home }), { tmp }), want);
+	// A new checkout beside other folders is listed on the next check.
+	dirs(home, "Desktop/new-repo/.git");
+	assert.ok((await excludeList(resolveConfig({}, { home }), { tmp })).includes(join(home, "Desktop/new-repo")));
+	// A home folder that holds only checkouts lists each one, never itself.
+	const bare = scratch();
+	dirs(bare, "repo/.git");
+	assert.deepEqual(await codeFolders(bare), [join(bare, "repo")]);
 });
 
 test("spotlightExclude replaces the default list; a folder is listed once it appears", async () => {
@@ -139,13 +149,17 @@ test("the hot report and watch name the indexer's CPU", () => {
 	assert.deepEqual(texts({ action: "spotlight-exclude", result: "failed: 3", error: "cannot read it" }), ["Spotlight exclusions failed: 3 · cannot read it"]);
 	assert.deepEqual(texts({ action: "spotlight-exclude", result: "failed: 3", error: "" }), ["Spotlight exclusions failed: 3"]);
 	assert.deepEqual(texts({ action: "spotlight-exclude", result: "no root rule" }), []);
+	assert.deepEqual(texts({ action: "spotlight-rule", result: "installed" }), ["Spotlight rule installed: code folders stay out of Spotlight"]);
 });
 
-test("installing puts the helper in place before the rule, and refuses a bad user name first", () => {
-	const steps = [];
-	const run = (argv) => steps.push(argv[1]);
-	installSpotlight({ user: "someone", home: scratch(), dir: scratch(), run });
-	assert.deepEqual(steps, ["/bin/mkdir", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/install"]);
+test("installing asks once, through the macOS admin prompt, and puts the helper in place before the rule", () => {
+	const runs = [];
+	installSpotlight({ user: "someone", home: scratch(), dir: scratch(), run: (argv) => runs.push(argv) });
+	assert.equal(runs.length, 1, "one prompt");
+	const [cmd, flag, script] = runs[0];
+	assert.deepEqual([cmd, flag], ["osascript", "-e"]);
+	assert.match(script, /^do shell script ".+" with prompt "Virama asks for your password once, to keep code folders out of Spotlight\." with administrator privileges$/);
+	assert.deepEqual([...script.matchAll(/(?:^do shell script "|&& )'([^']+)'/g)].map((m) => m[1]), ["/bin/mkdir", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/install"]);
 	assert.throws(() => installSpotlight({ user: "a b", home: scratch(), dir: scratch(), run: () => assert.fail("nothing runs") }), /not a user name/);
 });
 

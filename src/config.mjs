@@ -44,7 +44,7 @@ export const DEFAULTS = Object.freeze({
 	fseventsdRestartMb: 500, // fseventsd memory, compressed memory included, that triggers a restart
 	fseventsdLogMb: 100, // fseventsd memory past which its log lines are saved, once per crossing
 	fseventsdRestartMinGapSec: 3600, // at most one restart attempt this often
-	spotlightExclude: null, // folders kept out of Spotlight; null = each repository's .claude/worktrees, ~/.claude, ~/.npm, ~/.cache and the temp folder; [] = off
+	spotlightExclude: null, // folders kept out of Spotlight; null = each git checkout (or the folder of only checkouts that holds it), ~/.claude, ~/.npm, ~/.cache and the temp folder; [] = off
 	nodePath: null, // the Node the launchd job and the update run, by full path; null = the one the saved job already runs
 	autoUpdate: false, // the always-on job installs a newer version by itself, at most once a day, never while hot
 	metrics: false, // anonymous counts, once a day; every field is listed in docs/telemetry.md
