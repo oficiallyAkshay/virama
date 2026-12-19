@@ -70,6 +70,26 @@ func paused(_ id: String, cap: Bool = false) -> PausedRun {
         let later = now.addingTimeInterval(240)
         if case .off = EngineState.load(dir: dir, jobInstalled: true, now: later).reading {} else { Issue.record("a stale reading is off") }
     }
+
+    @Test func anUnchangedLogIsNotParsedAgain() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("virama-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("log.jsonl")
+        try Data("{\"at\":\"2026-12-06T18:07:00Z\",\"action\":\"pause\"}\n".utf8).write(to: url)
+        let tail = LogTail()
+        #expect(tail.load(url).map(\.action) == ["pause"])
+        // Same file, same size: the parsed lines are kept, so the new words in it are not read.
+        let same = try FileHandle(forWritingTo: url)
+        try same.write(contentsOf: Data("{\"at\":\"2026-12-06T18:07:00Z\",\"action\":\"lower\"}\n".utf8))
+        try same.close()
+        #expect(tail.load(url).map(\.action) == ["pause"])
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"at\":\"2026-12-06T18:07:30Z\",\"action\":\"resume\"}\n".utf8))
+        try handle.close()
+        #expect(tail.load(url).map(\.action) == ["lower", "resume"])
+    }
 }
 
 @Suite struct LoadPanelTests {

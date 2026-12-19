@@ -40,10 +40,18 @@ public enum Words {
     /// The engine writes ISO times with milliseconds.
     public static func date(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }
+        return withFraction.date(from: text) ?? plain.date(from: text)
+    }
+
+    // Made once: a new formatter for each log line cost seconds a refresh. ISO8601DateFormatter is thread safe.
+    private static let withFraction: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: text) { return d }
+        return f
+    }()
+    private static let plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
-        return f.date(from: text)
-    }
+        return f
+    }()
 }

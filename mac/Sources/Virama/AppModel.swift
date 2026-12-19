@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     private var lastNoticeAt = Date()
     private var settingsStamp: Date?
     private var retryAction: (() -> Void)?
+    private let logTail = LogTail()
 
     var zone: TimeZone { return .current }
 
@@ -65,12 +66,11 @@ final class AppModel: ObservableObject {
         if state.reading == .notSetUp {
             Task { @MainActor in setup.open(at: .welcome) }
         }
-        Task { await checkForAppUpdate() }
     }
 
     func refresh() {
         now = Date()
-        state = EngineState.load(dir: dir, jobInstalled: FileManager.default.fileExists(atPath: plist.path), now: now)
+        state = EngineState.load(dir: dir, jobInstalled: FileManager.default.fileExists(atPath: plist.path), now: now, logTail: logTail)
         trash = TrashState.load(dir: home.appendingPathComponent(".trash-panda"))
         startAtLogin = SMAppService.mainApp.status == .enabled
         let engineLatest = UpdateInfo.load(dir: dir).latest
@@ -89,6 +89,8 @@ final class AppModel: ObservableObject {
             settingsStamp = stamp
             Task { await readSettings() }
         }
+        // Its once-a-day limit holds; calling it here lets an app that runs for days check again.
+        Task { await checkForAppUpdate() }
     }
 
     private func drawIcon() {
@@ -198,8 +200,11 @@ final class AppModel: ObservableObject {
         case .cleanNow:
             guard let command = trash.live?.command else { return }
             enqueue { [weak self] in
-                _ = await Runner.run(command + ["run"])
-                self?.refresh()
+                guard let self else { return }
+                self.failure = nil
+                let result = await Runner.run(command + ["run"])
+                if result.status != 0 { self.failed("Could not clean.", result.error) { self.perform(action) } }
+                self.refresh()
             }
         case .add, .setUp:
             enqueue { [weak self] in
