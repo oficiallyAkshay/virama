@@ -2,7 +2,7 @@
   'use strict';
   var D = window.VR; if (!D) return;
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var X0 = 140, X1 = 990, CY0 = 190, CH = 170, AG0 = 226, AGG = 22, LANE0 = 306, LANEG = 21, GY = 512;
+  var Z = window.VSIZE, X0 = 140, X1 = 990, CY0 = 190, CH = 170, AG0 = 226, AGG = 22, LANE0 = 306, LANEG = 21, GY = 512;
   var sx = function (t) { return X0 + (X1 - X0) * t / D.end; };
   var sy = function (c) { return CY0 - c / 100 * CH; };
   var mmss = function (s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -18,9 +18,9 @@
     return id;
   }
 
-  /* 1. Hero: the real watch screen in a real window, one fixed size, scaled as one picture. */
+  /* 1. Hero: the real watch screen in a real window, one fixed size, scaled as one picture; cropped when too narrow. */
   var fit = $('fit'), frame = fit.querySelector('.frame');
-  function scale() { frame.style.transform = 'scale(' + (fit.clientWidth / 720) + ')'; }
+  function scale() { var f = Z.heroFit(fit.clientWidth); fit.classList.toggle('crop', f.crop); frame.style.transform = f.crop ? '' : 'scale(' + f.scale + ')'; }
   if ('ResizeObserver' in window) new ResizeObserver(scale).observe(fit); else addEventListener('resize', scale);
   scale();
   var FG = { 1: '#ff6b6b', 9: '#ff6b6b', 2: '#5fd68a', 10: '#5fd68a', 3: '#f2c14e', 11: '#f2c14e', 8: '#8d929b', 7: '#8d929b' };
@@ -52,21 +52,30 @@
     }
     return out;
   }
+  // Up to 1100 px wide, every chart font grows so its smallest label shows at 11 px, and the label column widens to fit.
+  var narrow = matchMedia('(max-width: 1100px)'), LONGEST = 0;
+  D.off.runs.concat(D.on.runs, D.off.agents).forEach(function (r) { LONGEST = Math.max(LONGEST, r.name.length); });
   function draw(svg, mode, T, focus) {
+    svg.last = [mode, T, focus];
+    var r = svg.getBoundingClientRect(), k = Z.chartFactor(r.width, r.height, narrow.matches);
+    var fs = function (n) { return Math.ceil(n * k * 100) / 100; };
+    X0 = k > 1 ? Math.max(140, Math.ceil(LONGEST * .6 * fs(12)) + 16) : 140;
+    // Larger notes cross the curves on a narrow chart: a white edge keeps them readable.
+    var halo = k > 1 ? 'stroke="#fff" stroke-width="4" paint-order="stroke" ' : '';
     var S = D[mode], h = [];
     h.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#e5372e"/></pattern></defs>');
     // axes and marks
     for (var g = 0; g <= D.end; g += 60) {
       h.push('<line x1="' + sx(g) + '" x2="' + sx(g) + '" y1="20" y2="' + GY + '" stroke="#efefec"/>');
-      h.push('<text x="' + sx(g) + '" y="572" font-size="12" fill="#6b6b6b" text-anchor="' + (g === D.end ? 'end' : g === 0 ? 'start' : 'middle') + '">' + mmss(g) + '</text>');
+      h.push('<text x="' + sx(g) + '" y="572" font-size="' + fs(12) + '" fill="#6b6b6b" text-anchor="' + (g === D.end ? 'end' : g === 0 ? 'start' : 'middle') + '">' + mmss(g) + '</text>');
     }
-    h.push('<text x="' + (X0 - 12) + '" y="' + (sy(50) + 4) + '" font-size="13" fill="#0d0d0d" text-anchor="end">CPU</text>');
+    h.push('<text x="' + (X0 - 12) + '" y="' + (sy(50) + 4) + '" font-size="' + fs(13) + '" fill="#0d0d0d" text-anchor="end">CPU</text>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(100) + '" y2="' + sy(100) + '" stroke="#e4e4e1"/>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + CY0 + '" y2="' + CY0 + '" stroke="#0d0d0d"/>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(D.high) + '" y2="' + sy(D.high) + '" stroke="#e5372e" stroke-width="1.2"/>');
-    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.high) - 6) + '" font-size="11" fill="#e5372e" text-anchor="end">high mark ' + D.high + '%</text>');
+    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.high) - 6) + '" font-size="' + fs(11) + '" fill="#e5372e" text-anchor="end">high mark ' + D.high + '%</text>');
     h.push('<line x1="' + X0 + '" x2="' + X1 + '" y1="' + sy(D.low) + '" y2="' + sy(D.low) + '" stroke="#6b6b6b" stroke-dasharray="4 4"/>');
-    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.low) + 14) + '" font-size="11" fill="#6b6b6b" text-anchor="end">low mark ' + D.low + '%</text>');
+    h.push('<text x="' + (X1 - 4) + '" y="' + (sy(D.low) + 3 + fs(11)) + '" font-size="' + fs(11) + '" fill="#6b6b6b" text-anchor="end">low mark ' + D.low + '%</text>');
     // the curve without Virama stays as a ghost once Virama is on
     if (mode === 'on') {
       // Between the two curves: where Virama holds work back (green), and where that work runs later, in quiet time (grey).
@@ -79,9 +88,9 @@
       h.push('<path d="' + held + '" fill="rgba(29,138,69,.28)"/>');
       h.push('<path d="' + later + '" fill="rgba(13,13,13,.10)"/>');
       h.push('<path d="' + path(D.off.cpu, D.end) + '" fill="none" stroke="#e5372e" stroke-opacity=".55" stroke-width="2" stroke-dasharray="5 4"/>');
-      h.push('<text x="' + sx(176) + '" y="' + (sy(100) - 7) + '" font-size="12" fill="#e5372e" text-anchor="end">without Virama</text>');
-      if (T > 150) h.push('<text x="' + sx(150) + '" y="' + sy(84) + '" font-size="14" font-weight="700" fill="#1d8a45" text-anchor="middle">held back</text>');
-      if (T > 260) h.push('<text x="' + sx(268) + '" y="' + sy(30) + '" font-size="12" fill="#444" text-anchor="middle">bulk work runs later, in quiet time</text>');
+      h.push('<text x="' + sx(176) + '" y="' + (sy(100) - 7) + '" font-size="' + fs(12) + '" fill="#e5372e" ' + halo + 'text-anchor="end">without Virama</text>');
+      if (T > 150) h.push('<text x="' + sx(150) + '" y="' + sy(84) + '" font-size="' + fs(14) + '" font-weight="700" fill="#1d8a45" ' + halo + 'text-anchor="middle">held back</text>');
+      if (T > 260) h.push('<text x="' + sx(268) + '" y="' + sy(30) + '" font-size="' + fs(12) + '" fill="#444" ' + halo + 'text-anchor="middle">bulk work runs later, in quiet time</text>');
     }
     var d = path(S.cpu, T);
     if (mode === 'off') h.push('<path d="' + d + 'L' + sx(Math.min(T, S.cpu.length - 1)) + ' ' + CY0 + 'L' + X0 + ' ' + CY0 + 'Z" fill="rgba(13,13,13,.05)"/>');
@@ -91,14 +100,16 @@
     var lowerAt = null;
     if (mode === 'on') D.feed.forEach(function (f) { if (lowerAt === null && /step 3/.test(f.tag + f.text)) lowerAt = f.t; });
     if (lowerAt !== null && T >= lowerAt) {
+      // At the top, beside the notes there; with larger fonts it would cover them, so it sits at the foot of the CPU area.
+      var by = k > 1 ? CY0 - fs(12) - 14 : 8;
       h.push('<line x1="' + sx(lowerAt) + '" x2="' + sx(lowerAt) + '" y1="14" y2="' + GY + '" stroke="#1d8a45" stroke-width="1.4" stroke-dasharray="3 3"/>');
-      h.push('<rect x="' + (sx(lowerAt) + 6) + '" y="8" width="128" height="20" fill="#1d8a45"/><text x="' + (sx(lowerAt) + 14) + '" y="22" font-size="12" fill="#fff">Virama steps in</text>');
+      h.push('<rect x="' + (sx(lowerAt) + 6) + '" y="' + by + '" width="' + (Math.ceil(15 * .6 * fs(12)) + 20) + '" height="' + (fs(12) + 8) + '" fill="#1d8a45"/><text x="' + (sx(lowerAt) + 14) + '" y="' + (by + fs(12) + 2) + '" font-size="' + fs(12) + '" fill="#fff">Virama steps in</text>');
     }
     // lanes
     var slowAt = D.facts.turn * 1.25;
     S.agents.forEach(function (ag, i) {
       var y = AG0 + AGG * i;
-      h.push('<text x="' + (X0 - 12) + '" y="' + (y + 9) + '" font-size="12" fill="#1f5eff" text-anchor="end">' + esc(ag.name) + '</text>');
+      h.push('<text x="' + (X0 - 12) + '" y="' + (y + 9 + (fs(12) - 12) * .35) + '" font-size="' + fs(12) + '" fill="#1f5eff" text-anchor="end">' + esc(ag.name) + '</text>');
       var prev = i * 3;
       ag.turns.concat([{ from: null }]).forEach(function (tn) {
         var from = tn.from === null ? prev : tn.from, to = tn.from === null ? D.end : tn.to;
@@ -111,15 +122,16 @@
     });
     // The slowest turn, marked the moment it ends: the Mac is still over the high mark then.
     if (mode === 'off' && T >= WORST.to) {
-      var wy = AG0 + AGG * WORST.i, wx = Math.min(sx(WORST.to) + 10, X1 - 250);
+      var said = 'this turn takes ' + D.facts.off.worst + ' s, not ' + D.facts.turn + ' s', bw = Math.round(said.length * .6 * fs(13)) + 20, e = (fs(13) - 13) / 2;
+      var wy = AG0 + AGG * WORST.i, wx = Math.min(sx(WORST.to) + 10, X1 - bw - 4);
       h.push('<rect x="' + (sx(WORST.from) - 1) + '" y="' + (wy - 3) + '" width="' + (sx(WORST.to) - sx(WORST.from) + 2) + '" height="18" fill="none" stroke="#e5372e" stroke-width="1.6"/>');
-      h.push('<rect x="' + wx + '" y="' + (wy - 6) + '" width="246" height="24" fill="#e5372e"/>');
-      h.push('<text x="' + (wx + 10) + '" y="' + (wy + 10) + '" font-size="13" font-weight="700" fill="#fff">this turn takes ' + D.facts.off.worst + ' s, not ' + D.facts.turn + ' s</text>');
+      h.push('<rect x="' + wx + '" y="' + (wy - 6 - e) + '" width="' + bw + '" height="' + (24 + 2 * e) + '" fill="#e5372e"/>');
+      h.push('<text x="' + (wx + 10) + '" y="' + (wy + 10 + e) + '" font-size="' + fs(13) + '" font-weight="700" fill="#fff">' + said + '</text>');
     }
     S.runs.forEach(function (r, i) {
       var yy = LANE0 + LANEG * i, op = 1;
       var started = r.segs.length && r.segs[0].from <= T;
-      h.push('<text x="' + (X0 - 12) + '" y="' + (yy + 8) + '" font-size="12" fill="' + (started ? '#0d0d0d' : '#b9b9b5') + '" text-anchor="end" opacity="' + op + '">' + esc(r.name) + '</text>');
+      h.push('<text x="' + (X0 - 12) + '" y="' + (yy + 8 + (fs(12) - 12) * .35) + '" font-size="' + fs(12) + '" fill="' + (started ? '#0d0d0d' : '#b9b9b5') + '" text-anchor="end" opacity="' + op + '">' + esc(r.name) + '</text>');
       r.segs.forEach(function (s) {
         if (s.from > T) return;
         var x = sx(s.from), w = sx(Math.min(s.to, T)) - x;
@@ -132,11 +144,11 @@
     var ly = GY + 26, L = [['#1f5eff', 'agent turn'], ['#e5372e', 'slow turn'], ['#0d0d0d', 'run'], ['#9a9a96', 'lowered'], [null, 'paused']], lx = X0, g2 = [];
     L.forEach(function (l) {
       g2.push(l[0] ? '<rect x="' + lx + '" y="' + (ly - 8) + '" width="16" height="8" fill="' + l[0] + '"/>' : '<rect x="' + lx + '" y="' + (ly - 8) + '" width="16" height="8" fill="none" stroke="#c27c00" stroke-dasharray="3 2"/>');
-      g2.push('<text x="' + (lx + 22) + '" y="' + ly + '">' + l[1] + '</text>'); lx += 22 + l[1].length * 7.2 + 26;
+      g2.push('<text x="' + (lx + 22) + '" y="' + ly + '">' + l[1] + '</text>'); lx += 22 + l[1].length * 7.2 * fs(11) / 11 + 26;
     });
-    h.push('<g font-size="11" fill="#6b6b6b">' + g2.join('') + '</g>');
+    h.push('<g font-size="' + fs(11) + '" fill="#6b6b6b">' + g2.join('') + '</g>');
     // playhead
-    if (T < D.end) h.push('<line x1="' + sx(T) + '" x2="' + sx(T) + '" y1="14" y2="' + GY + '" stroke="#0d0d0d" stroke-width="1"/><text x="' + (sx(T) + 6) + '" y="' + (sy(S.cpu[Math.min(T, S.cpu.length - 1)]) - 8) + '" font-size="13" font-weight="700" fill="#0d0d0d">' + S.cpu[Math.min(T, S.cpu.length - 1)] + '%</text>');
+    if (T < D.end) h.push('<line x1="' + sx(T) + '" x2="' + sx(T) + '" y1="14" y2="' + GY + '" stroke="#0d0d0d" stroke-width="1"/><text x="' + (sx(T) + 6) + '" y="' + (sy(S.cpu[Math.min(T, S.cpu.length - 1)]) - 8) + '" font-size="' + fs(13) + '" font-weight="700" fill="#0d0d0d">' + S.cpu[Math.min(T, S.cpu.length - 1)] + '%</text>');
     svg.innerHTML = h.join('');
   }
 
@@ -147,6 +159,7 @@
   });
   function beatChart(sec, svg, mode, a, b, ms, focus, extra) {
     var anim = null;
+    if ('ResizeObserver' in window) new ResizeObserver(function () { if (svg.last) draw(svg, svg.last[0], svg.last[1], svg.last[2]); }).observe(svg);
     draw(svg, mode, reduce ? b : a, focus);
     if (extra) extra(reduce ? b : a);
     if (reduce) return;
