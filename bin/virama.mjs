@@ -6,7 +6,7 @@ import { ConfigError, configWatcher, DEFAULTS, loadConfig, parseValue, resolveCo
 import { maybeSendDaily, metricsStatus, send, setMetrics } from "../src/metrics.mjs";
 import { createDaemon, makeLogger } from "../src/daemon.mjs";
 import { findRuns, readProcesses } from "../src/proc.mjs";
-import { readJson, readLog, readRecord } from "../src/record.mjs";
+import { liveMaxAgeMs, readJson, readLog, readRecord } from "../src/record.mjs";
 import { memoryPressure } from "../src/sensor.mjs";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,7 +158,7 @@ if (cmd === "run") {
 	// Virama writes the live reading every check: an old or missing one means it is not running, whatever the verdict file says.
 	const live = readJson(cfg.livePath);
 	const ageMs = Date.now() - Date.parse(live?.at ?? "");
-	const running = ageMs <= Math.max(60, cfg.intervalSec * 3) * 1000;
+	const running = ageMs <= liveMaxAgeMs(cfg.intervalSec);
 	const paused = readRecord(cfg.statePath).runs;
 	console.log(`verdict: ${running ? (live.verdict ?? "unknown") : "unknown, Virama is not running"}`);
 	const p = memoryPressure();

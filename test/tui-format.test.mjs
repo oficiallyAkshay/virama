@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import React from "react";
 import { resolveConfig } from "../src/config.mjs";
+import { liveMaxAgeMs } from "../src/record.mjs";
 import { bar, createFormatter, diskBar, diskColor, formatBytes, since, updateNotice } from "../src/tui/format.mjs";
 
 const L = (at, o) => ({ at: `2026-11-26T05:${at}Z`, ...o });
@@ -279,9 +280,9 @@ function seed({ live, ago = 0, paused, tp, update } = {}) {
 }
 
 // `during` runs once the screen is up; with `until`, the frame is taken once it matches (or after 10 s), so a once-a-second read has happened.
-async function frame(home, columns, rows = 24, { during = () => {}, until = null } = {}) {
+async function frame(home, columns, rows = 24, { during = () => {}, until = null, settings = {} } = {}) {
 	const [{ render }, { App }] = await Promise.all([import("ink"), import("../src/tui/watch.mjs")]);
-	const cfg = resolveConfig({}, { home });
+	const cfg = resolveConfig(settings, { home });
 	const stdout = fakeStdout(columns, rows);
 	const stdin = Object.assign(new EventEmitter(), { isTTY: false, setEncoding() {}, setRawMode() {}, resume() {}, pause() {}, ref() {}, unref() {} });
 	const app = render(React.createElement(App, { cfg, logPath: cfg.logPath, replayFrom: iso(3600_000) }), { stdout, stdin, debug: true, patchConsole: false });
@@ -350,5 +351,66 @@ test("each state fits 80 and 120 columns", async () => {
 				rmSync(home, { recursive: true, force: true });
 			}
 		}
+	}
+});
+
+test("the Held box counts what the memory levers ended, as the feed and the report do", async () => {
+	const log = [
+		{ at: iso(90_000), action: "verdict", verdict: "hot", cpu: 20, pressure: 4, cause: "memory" },
+		{ at: iso(80_000), action: "end-leftover-tests", result: "ended", processes: 3, freedMemMb: 300, runs: [{ run: "node --test", processes: 3, memMb: 300 }] },
+		{ at: iso(70_000), action: "end-idle-tool-servers", result: "ended", processes: 2, freedMemMb: 80, runs: [{ run: "node quiet.mjs", processes: 2, memMb: 80 }] },
+		{ at: iso(60_000), action: "quit-apps", result: "quit", quit: ["Slack", "Figma"], listed: 2, kept: [], failed: [] },
+		{ at: iso(50_000), action: "quit-apps", result: "failed", quit: [], kept: [], failed: ["Figma"], exitCode: 1 },
+	];
+	const home = seed({ live: { verdict: "hot", cpu: 20, pressure: 4 } });
+	writeFileSync(resolveConfig({}, { home }).logPath, log.map((l) => JSON.stringify(l)).join("\n"));
+	try {
+		const f = await frame(home, 120, 30, { until: /this incident/ });
+		const held = f.slice(f.indexOf("Held now"));
+		assert.match(held, /this incident: 5 ended · 1 quit/, held);
+		assert.match(held, /✗ ended node --test \(3\)/, held);
+		assert.match(held, /✗ ended node quiet\.mjs \(2\)/, held);
+		assert.ok(!/quit Figma/.test(held), "an app that refused the quit is not listed");
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("the feed's CLEAR line leaves out an app that refused the quit", () => {
+	const f = createFormatter({ tz: "UTC" });
+	const out = [
+		L("40:00.000", { action: "verdict", verdict: "hot", cpu: 40, pressure: 4, cause: "memory" }),
+		L("40:01.000", { action: "quit-apps", result: "quit", quit: ["Slack", "Figma"], listed: 2, kept: [], failed: [] }),
+		L("40:02.000", { action: "quit-apps", result: "failed", quit: [], kept: [], failed: ["Figma"], exitCode: 1 }),
+		L("41:00.000", { action: "verdict", verdict: "cool", cpu: 30, pressure: 1 }),
+	].flatMap(f);
+	assert.match(out.at(-1).text, /^1 min · 1 apps quit$/);
+});
+
+test("watch --history replays the rotated log first when the window reaches past a rotation", async () => {
+	const home = seed({ live: {} });
+	const { logPath } = resolveConfig({}, { home });
+	writeFileSync(`${logPath}.1`, [{ at: iso(1800_000), action: "verdict", verdict: "hot", cpu: 99, pressure: 1, cause: "cpu" }, { at: iso(1790_000), action: "lower-bulk", result: "lowered", run: "before-rotation", processes: 4 }].map((l) => JSON.stringify(l)).join("\n"));
+	writeFileSync(logPath, `${JSON.stringify({ at: iso(1000_000), action: "verdict", verdict: "cool", cpu: 40, pressure: 1 })}\n`);
+	try {
+		const f = await frame(home, 120, 24, { until: /COOL/ });
+		assert.match(f, /lowered before-rotation \(4\)/, f);
+		assert.match(f, /COOL/);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("watch works its staleness limit out from intervalSec, as status does", async () => {
+	assert.equal(liveMaxAgeMs(1), 60_000);
+	assert.equal(liveMaxAgeMs(30), 90_000);
+	// Readings every 10 s: a live file 25 s old is between writes, not a stopped Virama.
+	const home = seed({ live: {}, ago: 25_000 });
+	try {
+		const f = await frame(home, 120, 24, { settings: { intervalSec: 10, holdSec: 30, actSec: 10 }, until: /cool|not running/ });
+		assert.ok(!/not running/.test(f), f);
+		assert.match(f, /CPU .* cool/);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
 	}
 });

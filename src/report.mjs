@@ -1,6 +1,8 @@
 // Builds the step-in summary from Virama's own action log, so no person or session has to.
 // A step-in is one hot episode (verdict hot, then cool) in which Virama acted on at least one process.
 
+import { PRESSURE, clock, newTotals, tally } from "./incidents.mjs";
+
 export function stepIns(lines) {
 	const episodes = [];
 	let cur = null;
@@ -11,7 +13,7 @@ export function stepIns(lines) {
 			cur = null;
 		}
 		if (l.action === "verdict" && l.verdict === "hot") {
-			cur = { start: l.at, cause: l.cause, cpuAtStart: l.cpu, pressureAtStart: l.pressure, ended: 0, lowered: 0, paused: 0, pausedProcs: 0, appsQuit: [], resumed: 0, vanished: 0 };
+			cur = { start: l.at, cause: l.cause, cpuAtStart: l.cpu, pressureAtStart: l.pressure, ...newTotals() };
 			episodes.push(cur);
 			continue;
 		}
@@ -24,35 +26,13 @@ export function stepIns(lines) {
 		}
 		// Resumes land after the episode ends; count them against the latest episode.
 		const ep = cur ?? episodes.at(-1);
-		if (!ep) continue;
-		if (l.action === "end-dead-work" && /ended orphan|force-ended/.test(l.result ?? "")) ep.ended += l.processes ?? 0;
-		else if (/^end-(leftover-tests|idle-tool-servers)$/.test(l.action) && l.result !== "dry-run") ep.ended += l.processes ?? 0;
-		else if (l.action === "lower-bulk" && l.result === "lowered") ep.lowered += l.processes ?? 0;
-		else if (l.action === "pause-bulk" && l.result === "paused") {
-			ep.paused += 1;
-			ep.pausedProcs += l.processes ?? 0;
-		} else if (l.action === "quit-apps") {
-			// The current log names the apps in a `quit` list; older logs wrote one line per app.
-			if (Array.isArray(l.quit) && l.result === "quit") ep.appsQuit.push(...l.quit);
-			// An app that refused the quit is logged later as failed: it was not quit.
-			else if (l.result === "failed") {
-				for (const app of l.failed ?? []) {
-					const i = ep.appsQuit.lastIndexOf(app);
-					if (i >= 0) ep.appsQuit.splice(i, 1);
-				}
-			}
-			else if (/asked to quit/.test(l.result ?? "")) ep.appsQuit.push(l.app);
-		} else if (l.action === "resume" && /^cool|^start|^stop/.test(l.why ?? "")) {
-			if ((l.processes ?? 0) === 0) ep.vanished += 1;
-			else ep.resumed += 1;
-		}
+		if (ep) tally(ep, l);
 	}
 	return episodes.filter((e) => e.ended + e.lowered + e.paused + e.appsQuit.length > 0);
 }
 
-const time = (iso, tz) =>
-	iso ? new Date(iso).toLocaleTimeString("en-US", { hour12: true, timeZone: tz }) : "not yet";
-const pressure = (n) => ({ 1: "green", 2: "yellow", 4: "red" })[n] ?? "unknown";
+const time = (iso, tz) => (iso ? clock(iso, tz) : "not yet");
+const pressure = (n) => PRESSURE[n] ?? "unknown";
 
 /** The two-line summary: count, then the last step-in. */
 export function summary(lines, { since = null, tz } = {}) {
@@ -62,7 +42,7 @@ export function summary(lines, { since = null, tz } = {}) {
 	const did = [
 		last.ended && `${last.ended} ended`,
 		last.lowered && `${last.lowered} lowered`,
-		last.paused && `${last.paused} runs paused (${last.pausedProcs} processes), ${last.resumed} resumed${last.vanished ? `, ${last.vanished} gone` : ""}`,
+		last.paused && `${last.paused} runs paused (${last.pausedProcs} processes), ${last.resumed} resumed${last.lost ? `, ${last.lost} gone` : ""}`,
 		last.appsQuit.length && `quit ${last.appsQuit.join(", ")}`,
 	].filter(Boolean).join(", ");
 	const cpu = last.cpuAtEnd === undefined ? `CPU ${last.cpuAtStart}%` : `CPU ${last.cpuAtStart}% to ${last.cpuAtEnd}%`;
