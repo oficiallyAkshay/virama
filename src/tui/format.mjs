@@ -41,8 +41,11 @@ export const diskBar = (disk, width) => bar(disk.freePct, width, disk.lowPct ?? 
 
 const dotted = (v) => (typeof v === "string" && /^\d+(\.\d+)*$/.test(v) ? v.split(".").map(Number) : null);
 
-/** The "update ready" line from update.json, or null: no newer plain version means no line. */
-export function updateNotice(u) {
+/**
+ * The "update ready" line from update.json, or null: no newer plain version means no line. `npm` marks a global
+ * npm install, which `virama update` refuses: the line names npm instead.
+ */
+export function updateNotice(u, { npm = false } = {}) {
 	const cur = dotted(u?.current);
 	const lat = dotted(u?.latest);
 	if (!cur || !lat) return null;
@@ -57,7 +60,8 @@ export function updateNotice(u) {
 	}
 	if (!newer) return null;
 	const failed = u.lastResult === "failed" && u.lastAt && !Number.isNaN(Date.parse(u.lastAt)) ? ` · last update failed ${clock(u.lastAt)}` : null;
-	return { text: `update ready: ${u.current} → ${u.latest} · run virama update`, failed };
+	const how = npm ? "npm install --global virama@latest, then restart the job" : "virama update";
+	return { text: `update ready: ${u.current} → ${u.latest} · run ${how}`, failed };
 }
 
 /** Keeps the episode state that durations and totals need. Feed it log lines in order. */

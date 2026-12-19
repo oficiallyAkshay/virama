@@ -2,7 +2,8 @@
 # Installs this checkout's committed HEAD to ~/.virama/app and reloads the launchd job:
 # the copy is tested where it will run, before it replaces anything, and the job is reloaded from the
 # job file install-agent rewrites. Stopping the old job makes Virama resume every run it paused.
-# When the new copy writes no live.json within 30 seconds, the old copy and its job come back.
+# When the new copy writes no live.json carrying its version within 30 seconds, the old copy and its job come back:
+# the old daemon writes live.json until it stops, so a fresh time alone does not prove the new copy runs.
 set -euo pipefail
 label="${VIRAMA_LABEL:-dev.virama}"
 app="$HOME/.virama/app"
@@ -23,10 +24,15 @@ reload() {
 	launchctl bootout "$domain/$label" 2>/dev/null || true # not loaded is fine
 	launchctl bootstrap "$domain" "$job"
 }
+# True when live.json was written at or after $1 (milliseconds) by version $2.
+live_from() {
+	node -e 'const [p, since, v] = process.argv.slice(1); const l = JSON.parse(require("fs").readFileSync(p, "utf8")); process.exit(l.version === v && Date.parse(l.at) >= Number(since) ? 0 : 1)' "$live" "$1" "$2" 2>/dev/null
+}
 fresh_since() {
-	local since="$1" i
+	local since="$1" version i
+	version="$(node -p 'require(process.argv[1]).version' "$app/package.json")"
 	for i in $(seq 30); do
-		[ -f "$live" ] && [ "$(stat -f %m "$live")" -ge "$since" ] && return 0
+		live_from "$since" "$version" && return 0
 		sleep 1
 	done
 	return 1
@@ -39,12 +45,12 @@ rm -rf "$app.old"
 mv "$tmp" "$app"
 # Rewrites the launchd job and the `virama` link on the PATH, so anyone can type `virama watch`.
 node "$app/bin/virama.mjs" install-agent --config "$HOME/.virama/config.json" >/dev/null
-since="$(date +%s)"
+since="$(node -p 'Date.now()')"
 if reload && fresh_since "$since"; then
 	echo "[$(date -u +%FT%TZ)] running $(cat "$app/COMMIT")"
 	exit 0
 fi
-echo "the new copy wrote no live.json within 30 seconds; putting the old copy back" >&2
+echo "the new copy wrote no live.json with its version within 30 seconds; putting the old copy back" >&2
 if [ -d "$app.old" ]; then
 	rm -rf "$app"
 	mv "$app.old" "$app"

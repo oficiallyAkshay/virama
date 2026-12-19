@@ -4,8 +4,8 @@
  * The notice comes from update-notifier: at most one background check a day, never waited for, shown last and
  * only in a terminal. `update` installs the newest version into a new folder beside the app the launchd job
  * runs, checks it, resumes every paused run, waits for a running trash-panda cleanup, moves the app to `.old`,
- * puts the new copy in its place, reloads the job and waits for a fresh live.json. Any failure after the move
- * puts `.old` and its job file back.
+ * puts the new copy in its place, reloads the job and waits for a live.json that carries the new version. Any
+ * failure after the move puts `.old` and its job file back. A global npm install is updated by npm instead.
  *
  * `~/.virama/update.json` holds the last check and the last update. The update never writes the settings, so
  * nothing here turns `autoUpdate` on.
@@ -38,6 +38,11 @@ export const RECORD = Object.freeze({ checkedAt: null, current: null, latest: nu
 const firstLine = (text) => String(text ?? "").trim().split("\n")[0];
 const readPackage = (root) => JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** True for a folder npm manages, such as a global npm install. */
+export const inNpmFolder = (dir) => dir.split("/").includes("node_modules");
+/** The two commands that update a global npm install and restart the launchd job. */
+export const npmSteps = (label = "dev.virama") => `npm install --global virama@latest, then launchctl kickstart -k gui/$(id -u)/${label}`;
 
 /** True when version `a` is newer than `b` (major, minor, patch). */
 export function isNewer(a, b) {
@@ -123,8 +128,8 @@ export function noticeAllowed({ argv, env, isTTY }) {
 }
 
 /** The notice's lines; no braces, since the notifier fills `{name}` fields. */
-export function noticeText({ current, latest, record }) {
-	const lines = [`A new Virama is out: ${current} → ${latest}`, "Run virama update to install it."];
+export function noticeText({ current, latest, record, npm = false }) {
+	const lines = [`A new Virama is out: ${current} → ${latest}`, npm ? `Run ${npmSteps()} to install it.` : "Run virama update to install it."];
 	if (record.lastResult === "failed") lines.push(`The last update to ${record.lastTo} failed: ${record.lastError}`);
 	return lines.join("\n").replace(/[{}]/g, "");
 }
@@ -143,7 +148,7 @@ export async function showNotice({ argv = [], root = packageRoot, updatePath, en
 		const found = notifier.update;
 		if (!found || !isNewer(found.latest, version)) return null;
 		const record = writeUpdateJson(updatePath, { checkedAt: new Date(now()).toISOString(), current: version, latest: found.latest });
-		const message = noticeText({ current: version, latest: found.latest, record });
+		const message = noticeText({ current: version, latest: found.latest, record, npm: inNpmFolder(root) });
 		notifier.notify({ defer: false, isGlobal: true, message });
 		return message;
 	} catch {
@@ -169,12 +174,16 @@ export function launchd({ exec, uid, label, path }) {
 	};
 }
 
-/** Wait until live.json was written after `since`, for up to `ms`. */
-export async function liveFresh({ livePath, since, ms = LIVE_WAIT_MS, now = Date.now, sleep = sleepMs }) {
+/**
+ * Wait until live.json was written after `since` by `version`, for up to `ms`. The old daemon writes live.json
+ * until it stops, so only the version tells the new one apart.
+ */
+export async function liveFresh({ livePath, since, version, ms = LIVE_WAIT_MS, now = Date.now, sleep = sleepMs }) {
 	const until = now() + ms;
 	for (;;) {
 		try {
-			if (Date.parse(JSON.parse(readFileSync(livePath, "utf8")).at) >= since) return true;
+			const live = JSON.parse(readFileSync(livePath, "utf8"));
+			if (live.version === version && Date.parse(live.at) >= since) return true;
 		} catch {
 			// not written yet
 		}
@@ -225,8 +234,12 @@ async function updateLocked({ cfg, home, label, auto, exec, runNode, alive, resu
 	}
 	const app = dirname(dirname(saved.script));
 	// Only a folder the updater can rebuild is moved: never a git checkout or a folder npm manages.
-	if (existsSync(join(app, ".git")) || app.split("/").includes("node_modules")) {
-		err(`The job runs ${app}, which this command does not manage (a git checkout or an npm folder); nothing was changed.`);
+	if (existsSync(join(app, ".git"))) {
+		err(`The job runs ${app}, a git checkout this command does not manage; nothing was changed.`);
+		return 1;
+	}
+	if (inNpmFolder(app)) {
+		err(`The job runs ${app}, which npm manages; nothing was changed. Run ${npmSteps(label)} to update it.`);
 		return 1;
 	}
 	let nodePath;
@@ -300,7 +313,7 @@ async function updateLocked({ cfg, home, label, auto, exec, runNode, alive, resu
 		if (jobChanged) writeFileSync(jobPath, job);
 		const since = now();
 		await agent.reload(jobChanged);
-		if (!(await liveFresh({ livePath: cfg.livePath, since, now, sleep }))) throw new Error(`the new version wrote no live.json within ${LIVE_WAIT_MS / 1000} seconds`);
+		if (!(await liveFresh({ livePath: cfg.livePath, since, version: latest, now, sleep }))) throw new Error(`the new version ${latest} wrote no live.json within ${LIVE_WAIT_MS / 1000} seconds`);
 		record({ lastResult: "ok", lastAt: stamp(), lastFrom: current, lastTo: latest, lastError: null });
 		log(`virama updated: ${current} → ${latest}.`);
 		return 0;

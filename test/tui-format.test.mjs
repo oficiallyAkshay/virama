@@ -253,6 +253,7 @@ test("an equal, missing or unreadable update file shows no notice", () => {
 	assert.equal(updateNotice({}), null);
 	const failed = updateNotice(u({ lastResult: "failed", lastAt: "2026-11-26T05:00:00.000Z" }));
 	assert.equal(failed.text, "update ready: 0.4.0 → 0.5.0 · run virama update");
+	assert.equal(updateNotice(u(), { npm: true }).text, "update ready: 0.4.0 → 0.5.0 · run npm install --global virama@latest, then restart the job", "a global npm install names npm");
 	assert.match(failed.failed, /^ · last update failed \d+:\d\d:\d\d [AP]M$/);
 });
 

@@ -1,7 +1,9 @@
 // Text that states facts about the code must match the code: the changeset format the release step reads,
 // when a capped run may resume, and how many checks a hot reading needs.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DEFAULTS } from "../src/config.mjs";
@@ -63,6 +65,25 @@ test("the local update script tests the copy it installs before it reloads the j
 	assert.ok(tests < at('launchctl bootstrap "$domain" "$job"'), "the tests run before the reload");
 	assert.doesNotMatch(s, /kickstart/, "a kickstart does not read a rewritten job file");
 	assert.ok(at("fresh_since") < at('mv "$app.old" "$app"'), "a copy that does not start is put back");
+});
+
+test("the local update script counts only a live.json that carries the new version, to the millisecond", () => {
+	const fn = /^live_from\(\) \{\n[\s\S]*?\n\}$/m.exec(read("scripts/update-local.sh"))?.[0];
+	assert.ok(fn, "update-local.sh defines live_from");
+	const live = join(mkdtempSync(join(tmpdir(), "virama-live-")), "live.json");
+	const since = Date.parse("2026-12-03T10:00:00.500Z");
+	const ok = (at, version) => {
+		writeFileSync(live, JSON.stringify({ at, version }));
+		try {
+			execFileSync("bash", ["-c", `${fn}\nlive_from "$1" "$2"`, "_", String(since), "1.1.0"], { env: { ...process.env, live } });
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	assert.equal(ok("2026-12-03T10:00:01.000Z", "1.1.0"), true, "the new version, written after the restart");
+	assert.equal(ok("2026-12-03T10:00:01.000Z", "1.0.0"), false, "the old daemon's last write");
+	assert.equal(ok("2026-12-03T10:00:00.100Z", "1.1.0"), false, "earlier in the same second");
 });
 
 test("the README gives the pace of resumes and of the cap as actSec, and lists virama report", () => {
