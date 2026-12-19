@@ -62,12 +62,31 @@
     function draw(n) {
       var credit = /\/footfall$/i.test(repo) ? '' : '<a class="k-pow" href="' + href(byId('footfall')) + '">Powered by ' + WORDMARK + '</a>';
       el.innerHTML = '<div class="k-who"><span class="k-n">' + esc(el.dataset.name) + '</span><span class="k-l">Free and open source</span></div>' +
-        '<dl class="k-nums"><div><dt>Clones</dt><dd>' + esc(n.clones) + '</dd></div><div><dt>Views</dt><dd>' + esc(n.views) + '</dd></div><div><dt>Forks</dt><dd>' + esc(n.forks) + '</dd></div></dl>' +
-        '<div class="k-end"><a class="k-star" href="' + gh + '">' + GH + '<span>Star on GitHub</span><em>' + STAR + esc(n.stars) + '</em></a>' + credit + '</div>';
+        nums(n) +
+        '<div class="k-end"><a class="k-star" href="' + gh + '">' + GH + '<span>Star on GitHub</span>' + (n.stars ? '<em>' + STAR + esc(n.stars) + '</em>' : '') + '</a>' + credit + '</div>';
     }
     draw(N);
     fetch('https://raw.githubusercontent.com/' + repo + '/footfall/footfall.numbers.json').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (j) { draw({ clones: fmt(j.clones), views: fmt(j.views), forks: fmt(j.forks), stars: fmt(j.stars) }); }).catch(function () {});
+      .then(function (j) { draw(read(j)); }).catch(function () {});
+  }
+  // A row whose number is missing is left out, so a label never shows without its value; no number at all: no row.
+  function nums(n) {
+    var h = '';
+    [['clones', 'Clones'], ['views', 'Views'], ['forks', 'Forks']].forEach(function (f) {
+      if (n[f[0]]) h += '<div><dt>' + f[1] + '</dt><dd>' + esc(n[f[0]]) + '</dd></div>';
+    });
+    return h ? '<dl class="k-nums">' + h + '</dl>' : '';
+  }
+  // footfall.numbers.json 1.1 keeps each number in its metrics map, by the keys Footfall's own footer reads;
+  // the flat fields of the first format stay as a fallback.
+  var SOURCES = { clones: 'clonometer.clones_total', views: 'github.page_views', forks: 'github.forks', stars: 'github.stars' };
+  function read(j) {
+    var m = (j && j.metrics) || {}, n = {};
+    Object.keys(SOURCES).forEach(function (k) {
+      var e = m[SOURCES[k]];
+      n[k] = e && e.display != null && e.display !== '' ? String(e.display) : fmt(j && j[k]);
+    });
+    return n;
   }
   function fmt(v) { return typeof v === 'number' ? v.toLocaleString('en-US') : (v == null ? '' : String(v)); }
 
