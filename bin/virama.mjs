@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|resume|resume-all|config|install-agent|update> [--config <file>] [--dry-run]
+       virama help | --help | -h   print this usage;  virama --version   print the version
   run         keep checking every interval (the always-on job)
   once        list the bulk runs Virama sees now, and what it may do to each
   status      the verdict, paused runs and memory pressure
@@ -51,6 +52,8 @@ try {
 			auto: { type: "boolean" },
 			"fseventsd-restart": { type: "boolean" },
 			"spotlight-exclusions": { type: "boolean" },
+			help: { type: "boolean", short: "h" },
+			version: { type: "boolean" },
 		},
 	});
 } catch (e) {
@@ -58,6 +61,15 @@ try {
 	process.exit(2);
 }
 const { values: flags, positionals } = parsed;
+// Help and version answer at once, before any setting is read, and exit 0.
+if (flags.help || positionals[0] === "help") {
+	console.log(USAGE);
+	process.exit(0);
+}
+if (flags.version) {
+	console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+	process.exit(0);
+}
 // A window value that is not a positive number of hours or a date stops the command, so it never reads a wrong window.
 const watchHours = positionals[0] === "watch" && flags.history ? positionals[1] : undefined;
 const badValue =
