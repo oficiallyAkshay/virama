@@ -1,7 +1,8 @@
 // Turns Virama's action log into the lines `virama watch` prints. Pure: no terminal, no clock.
 
-// 12-hour time in the system time zone (tz undefined), or in the zone a caller names.
-export const clock = (iso, tz) => new Date(iso).toLocaleTimeString("en-US", { hour12: true, timeZone: tz });
+import { PRESSURE, clock, newTotals, tally } from "../incidents.mjs";
+
+export { PRESSURE, clock };
 
 export function since(ms) {
 	const s = Math.max(0, Math.round(ms / 1000));
@@ -9,8 +10,6 @@ export function since(ms) {
 	const m = Math.floor(s / 60);
 	return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
 }
-
-export const PRESSURE = { 1: "green", 2: "yellow", 4: "red" };
 
 // icon and colour per kind of line; colours are Ink colour names
 const KIND = {
@@ -78,12 +77,14 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 
 	return function format(l) {
 		const out = [];
+		// The open incident's totals, counted by the rules the report and the Held box use too.
+		if (ep) tally(ep, l);
 		switch (l.action) {
 			case "verdict":
 				if (l.verdict === "hot") {
 					// An incident still bringing runs back is closed first, so its resumes never leak into the next one.
 					if (ep) out.push(clearLine(l.at, " · hot again before every run came back"));
-					ep = { start: Date.parse(l.at), lowered: 0, paused: 0, resumed: 0, lost: 0, ended: 0, apps: 0 };
+					ep = { start: Date.parse(l.at), ...newTotals() };
 					const why = l.cause === "memory" ? `memory ${PRESSURE[l.pressure] ?? "?"} · CPU ${l.cpu}%` : `CPU ${l.cpu}% for ${l.holdSec ?? 30} s · memory ${PRESSURE[l.pressure] ?? "?"}`;
 					out.push(line("hot", l.at, why, { gap: true }));
 				} else if (l.verdict === "cool" && l.initial) {
@@ -103,7 +104,6 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 			case "end-dead-work":
 				if (/ended orphan|force-ended/.test(l.result ?? "")) {
 					const runs = l.runs ?? [{ run: l.run, processes: l.processes }];
-					if (ep) ep.ended += l.processes ?? 0;
 					out.push(line("step", l.at, `step 1  ended ${runs.length} orphaned run${runs.length === 1 ? "" : "s"} (${l.processes} processes)${l.forced || /force/.test(l.result) ? " · forced" : ""}`));
 				} else if (/no orphaned/.test(l.result ?? "")) out.push(line("step", l.at, "step 1  no orphaned runs", { dim: true }));
 				break;
@@ -131,39 +131,33 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 				break;
 			case "end-leftover-tests":
 				if (l.processes > 0) {
-					if (ep) ep.ended += l.processes;
 					const n = l.runs.length;
 					out.push(line("step", l.at, `memory  ended ${n} leftover test run${n === 1 ? "" : "s"} (${l.processes} processes) · freed ${l.freedMemMb} MB of memory`));
 				} else out.push(line("step", l.at, `memory  ${l.result === "none found" ? "no leftover test runs" : `leftover test runs: ${l.result}`}`, { dim: true }));
 				break;
 			case "end-idle-tool-servers":
 				if (l.processes > 0) {
-					if (ep) ep.ended += l.processes;
 					const n = l.runs.length;
 					out.push(line("step", l.at, `ended ${n} idle tool server${n === 1 ? "" : "s"} (${l.processes} processes) · freed ${l.freedMemMb} MB of memory`));
 				} else out.push(line("step", l.at, `idle tool servers: ${l.result}`, { dim: true }));
 				break;
 			case "quit-apps":
 				if (Array.isArray(l.quit)) {
-					if (ep) ep.apps += l.quit.length;
 					const kept = l.kept?.length ? ` · kept ${l.kept.join(", ")} (busy)` : "";
 					if (l.quit.length) out.push(line("quit", l.at, `step 2  quit ${l.quit.length} of ${l.listed} listed apps: ${l.quit.join(", ")}${kept}`));
 					else out.push(line("step", l.at, `step 2  none of ${l.listed} listed apps open${kept}`, { dim: true }));
 				} else if (/asked to quit/.test(l.result ?? "")) {
-					if (ep) ep.apps++;
 					out.push(line("quit", l.at, `step 2  quit ${l.app}`)); // older log lines, one per app
 				} else if (/no apps listed/.test(l.result ?? "")) out.push(line("step", l.at, "step 2  no apps listed", { dim: true }));
 				break;
 			case "lower-bulk":
 				if (l.result === "lowered") {
-					if (ep) ep.lowered += l.processes ?? 0;
 					const n = l.runs?.length ?? 1;
 					out.push(line("step", l.at, l.runs ? `step 3  lowered ${n} run${n === 1 ? "" : "s"} (${l.processes} processes)` : `step 3  lowered ${l.run} (${l.processes})`));
 				}
 				break;
 			case "pause-bulk":
 				if (l.result === "paused" || /^paused/.test(l.result ?? "")) {
-					if (ep) ep.paused++;
 					out.push(line("pause", l.at, `${l.cause === "by hand" ? "by hand" : "step 4 "} paused ${l.run} (${l.processes})`));
 				}
 				break;
@@ -172,20 +166,18 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 				if (/^paused/.test(l.result ?? "")) out.push(line("info", l.at, `${l.run} (${l.processes}) waits its turn · ${l.cap} at a time`, { dim: true }));
 				break;
 			case "resume": {
+				if (l.result === "dry-run") break;
 				if (l.why === "cap" || l.kind) {
 					out.push(line("info", l.at, `${l.run} (${l.processes}) took its turn · waited ${since(Date.parse(l.at) - Date.parse(l.pausedSince))}`, { dim: true }));
 					break;
 				}
 				const held = l.pausedSince ? ` · paused ${since(Date.parse(l.at) - Date.parse(l.pausedSince))}` : "";
 				const mem = l.memMbAtPause !== undefined ? ` · memory ${l.memMbAtPause} → ${l.memMbAtResume} MB` : "";
-				if (ep) {
-					// Inside an incident each resume is counted; the CLEAR line gives the totals.
-					if ((l.processes ?? 0) === 0) ep.lost++;
-					else ep.resumed++;
-				} else if ((l.processes ?? 0) === 0) {
+				// Inside an incident each resume is counted (above); the CLEAR line gives the totals.
+				if (!ep && (l.processes ?? 0) === 0) {
 					out.push(line("gone", l.at, `resumed ${l.run} · GONE${held}`));
 					out.push(line("info", null, "its session ended while it was paused; the run was lost", { indent: true }));
-				} else {
+				} else if (!ep) {
 					out.push(line("resume", l.at, `resumed ${l.run} (${l.processes})${held}${mem}`));
 				}
 				if (ep?.coolAt && ep.resumed + ep.lost >= ep.paused) out.push(clearLine(l.at));
@@ -221,7 +213,7 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 			ep = null;
 			const parts = [since(Date.parse(at) - e.start)];
 			if (e.ended) parts.push(`${e.ended} ended`);
-			if (e.apps) parts.push(`${e.apps} apps quit`);
+			if (e.appsQuit.length) parts.push(`${e.appsQuit.length} apps quit`);
 			if (e.lowered) parts.push(`${e.lowered} lowered`);
 			if (e.paused) parts.push(`${e.paused} paused · ${e.resumed} resumed${e.lost ? ` · ${e.lost} lost (session ended while paused)` : ""}`);
 			if (parts.length === 1) parts.push("nothing to do");

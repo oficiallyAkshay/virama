@@ -1,11 +1,12 @@
 // `virama watch`: the whole window. Title on top, the incident feed in the middle, the live boxes at the bottom.
 // Every number on screen comes from Virama itself (its live file and its action log): the screen never samples on its own.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, watch as fsWatch } from "node:fs";
+import { closeSync, openSync, readSync, statSync, watch as fsWatch } from "node:fs";
 import { Box, Text, render, useApp, useInput, useStdin, useWindowSize } from "ink";
 import React, { useEffect, useRef, useState } from "react";
 import { readProcesses } from "../proc.mjs";
-import { parseLog as parse, readJson as readLive, readRecord } from "../record.mjs";
+import { newTotals, tally } from "../incidents.mjs";
+import { liveMaxAgeMs, parseLog as parse, readJson as readLive, readLog, readRecord } from "../record.mjs";
 import { PRESSURE, bar, clock as clockOf, createFormatter, diskBar, diskColor, formatBytes, since, updateNotice } from "./format.mjs";
 
 const h = React.createElement;
@@ -14,7 +15,6 @@ const LEVEL = { green: "green", yellow: "yellow", red: "red" };
 // The HOT mark turns one frame per redraw (once a second), so it adds no frames of its own.
 const DOTS = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const PAUSED_MEM_EVERY = 5; // seconds between process-table reads for the paused runs
-const STALE_MS = 5000; // Virama writes its live file every second; older than this means it is not running.
 const UPDATE_EVERY_MS = 60_000; // the update file changes about once a day, so it is read once a minute
 
 const GUTTER = { start: "┌", mid: "│", end: "└" };
@@ -165,12 +165,13 @@ function HeldRow({ icon, color, what, use, when }) {
 const recentOf = (acts) => acts.filter((a) => a.kind !== "paused").slice(-4);
 
 /** What Virama is holding right now, and what it did in the latest incident. Shown only while hot or holding runs. */
-function Held({ paused: all, memNow, acts, hot, maxRows = 99 }) {
+function Held({ paused: all, memNow, totals, hot, maxRows = 99 }) {
+	const acts = totals.acts;
 	const now = Date.now();
 	// Runs held by the per-kind limit wait their turn; they are not part of an incident.
 	const paused = all.filter((p) => p.reason !== "cap");
 	const waiting = all.filter((p) => p.reason === "cap");
-	const counts = ["paused", "lowered", "ended", "quit"].map((k) => [k, acts.filter((a) => a.kind === k).reduce((n, a) => n + (a.n ?? 1), 0)]).filter(([, n]) => n);
+	const counts = [["paused", totals.paused], ["lowered", totals.lowered], ["ended", totals.ended], ["quit", totals.appsQuit.length]].filter(([, n]) => n);
 	const runs = [...paused.map((p) => ({ kind: "paused", p })), ...waiting.map((p) => ({ kind: "waiting", p }))];
 	const fit = runs.length > maxRows ? runs.slice(0, Math.max(0, maxRows - 1)) : runs;
 	const more = runs.length - fit.length; // hidden runs only: recent actions are in the log too
@@ -213,7 +214,8 @@ export function App({ cfg, logPath, replayFrom }) {
 	const [update, setUpdate] = useState(() => readLive(cfg.updatePath));
 	const [now, setNow] = useState(Date.now());
 	const [pausedRuns, setPausedRuns] = useState([]);
-	const [acts, setActs] = useState([]);
+	const [totals, setTotals] = useState(newTotals); // the latest incident's, for the Held box
+	const incident = useRef(newTotals());
 	const [memNow, setMemNow] = useState({});
 	const [scroll, setScroll] = useState(0); // feed lines scrolled up from the newest
 	const fmt = useRef(null);
@@ -239,33 +241,27 @@ export function App({ cfg, logPath, replayFrom }) {
 			for (const l of lines) {
 				if (l.action === "verdict" && l.verdict === "hot") {
 					setHotSince(Date.parse(l.at));
-					setActs([]); // a new incident: start its tally
+					incident.current = newTotals(); // a new incident: start its tally
 				}
-				// What the Held box lists: one entry per run acted on, from the summary line's detail.
-				const acted = [];
-				const each = (kind) => (l.runs ?? [{ run: l.run, processes: l.processes, cpu: l.cpu, memMb: l.memMb }]).map((r) => ({ kind, what: r.run, n: r.processes, cpu: r.cpu, memMb: r.memMb }));
-				if (l.action === "lower-bulk" && l.result === "lowered") acted.push(...each("lowered"));
-				else if (l.action === "pause-bulk" && /^paused/.test(l.result ?? "")) acted.push(...each("paused"));
-				else if (l.action === "end-dead-work" && /ended orphan|force-ended/.test(l.result ?? "")) acted.push(...each("ended"));
-				else if (l.action === "quit-apps") acted.push(...(l.quit ?? (/asked to quit/.test(l.result ?? "") ? [l.app] : [])).map((a) => ({ kind: "quit", what: a })));
-				if (acted.length) setActs((a) => [...a, ...acted.map((x) => ({ ...x, at: l.at }))]);
+				// What the Held box counts and lists, by the rules the feed and the report use.
+				tally(incident.current, l);
 				add.push(...fmt.current(l));
 			}
+			const t = incident.current;
+			setTotals({ ...t, appsQuit: [...t.appsQuit], acts: [...t.acts] });
 			if (add.length) setRows((r) => [...r, ...add].slice(-2000));
 		};
-		// Replay what happened since replayFrom, then follow new lines.
-		if (existsSync(logPath)) {
-			const text = readFileSync(logPath, "utf8");
-			offset.current = Buffer.byteLength(text);
-			const all = parse(text);
-			// Started during an incident: begin at its HOT line, so the feed knows the incident it joins.
-			let from = replayFrom;
-			if (from) {
-				const lastVerdict = all.filter((l) => l.action === "verdict" && l.at < from).at(-1);
-				if (lastVerdict?.verdict === "hot" && !lastVerdict.initial) from = lastVerdict.at;
-			}
-			take(all.filter((l) => !from || l.at >= from));
+		// Replay what happened since replayFrom, the rotated file first, then follow new lines of the current file.
+		const seen = {};
+		const all = readLog(logPath, seen);
+		offset.current = seen.bytes;
+		// Started during an incident: begin at its HOT line, so the feed knows the incident it joins.
+		let from = replayFrom;
+		if (from) {
+			const lastVerdict = all.filter((l) => l.action === "verdict" && l.at < from).at(-1);
+			if (lastVerdict?.verdict === "hot" && !lastVerdict.initial) from = lastVerdict.at;
 		}
+		take(all.filter((l) => !from || l.at >= from));
 		const readNew = () => {
 			try {
 				const size = statSync(logPath).size;
@@ -318,10 +314,11 @@ export function App({ cfg, logPath, replayFrom }) {
 	}, [cfg.updatePath]);
 	const notice = updateNotice(update);
 
-	const down = !live || now - Date.parse(live.at) > STALE_MS;
+	// Virama writes its live file every reading; older than three readings (a minute at least) means it is not running.
+	const down = !live || now - Date.parse(live.at) > liveMaxAgeMs(cfg.intervalSec);
 	const hot = !down && live.verdict === "hot";
 	const showHeld = hot || pausedRuns.length > 0;
-	const heldRowsAll = pausedRuns.length + (hot ? recentOf(acts).length : 0);
+	const heldRowsAll = pausedRuns.length + (hot ? recentOf(totals.acts).length : 0);
 	// Rows the title (1), the notice (0 or 1) and the status box take: its border (2) plus CPU, Memory and, with disk data, Disk.
 	const chrome = 1 + (notice ? 1 : 0) + (live?.disk ? 5 : 4);
 	const heldMax = Math.max(1, Math.floor((height - chrome) / 3) - 3);
@@ -369,7 +366,7 @@ export function App({ cfg, logPath, replayFrom }) {
 			...visible.map((r) => h(Row, { key: r.key, r })),
 		),
 		h(StatusBar, { live, down, hotSince, columns, tp }),
-		showHeld ? h(Held, { paused: pausedRuns, memNow, acts, hot, maxRows: heldMax }) : null,
+		showHeld ? h(Held, { paused: pausedRuns, memNow, totals, hot, maxRows: heldMax }) : null,
 	);
 }
 

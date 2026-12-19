@@ -35,11 +35,17 @@ export function parseLog(text) {
 	});
 }
 
-/** The whole action log, the rotated file first, so a window across a rotation reads whole. */
-export function readLog(path) {
+/**
+ * The whole action log, the rotated file first, so a window across a rotation reads whole. `seen.bytes` gets
+ * the size read from the current file, so a reader that follows the log goes on from there.
+ */
+export function readLog(path, seen = {}) {
+	seen.bytes = 0;
 	return [`${path}.1`, path].flatMap((f) => {
 		try {
-			return parseLog(readFileSync(f, "utf8"));
+			const text = readFileSync(f, "utf8");
+			if (f === path) seen.bytes = Buffer.byteLength(text);
+			return parseLog(text);
 		} catch {
 			return [];
 		}
@@ -62,6 +68,9 @@ export function writeVerdict(path, verdict) {
 }
 
 export const writeLive = (path, data) => writeAtomic(path, `${JSON.stringify(data)}\n`);
+
+/** How old the live file may be while Virama still counts as running: three readings, and never under a minute. */
+export const liveMaxAgeMs = (intervalSec) => Math.max(60, intervalSec * 3) * 1000;
 
 /**
  * Read, change and write the pause record under a lock, so a hand command and the daemon never
