@@ -718,3 +718,26 @@ test("a cap pause that meets a protected process mid-pause leaves the run runnin
 	assert.equal(readRecord(cfg.statePath).runs.length, 0);
 	assert.match(lines.find((l) => l.action === "cap-pause").result, /^left running/);
 });
+
+test("lower-bulk forgets processes that have exited, so its set stays small", () => {
+	const { a, state } = setup();
+	a.lowerBulk("cpu");
+	const before = a.lowered.size;
+	assert.ok(before > 0);
+	state.rows = state.rows.filter((r) => ![200, 201, 202].includes(r[0])); // one test run exits
+	a.lowerBulk("cpu");
+	assert.equal(a.lowered.size, before - 2, "201 and 202 are gone from the set");
+	assert.ok(![...a.lowered].some((k) => k.startsWith("201@") || k.startsWith("202@")));
+});
+
+test("the orphan check asks launchctl only when some run has lost its parent", () => {
+	let asked = 0;
+	const { a } = setup(world(), { endOrphans: true });
+	a.sys.launchdPids = () => (asked++, new Set());
+	a.orphanSweep();
+	assert.equal(asked, 0, "every run has a live parent");
+	const lost = setup([[700, 1, "S", T1, "node --test orphan"]], { endOrphans: true });
+	lost.a.sys.launchdPids = () => (asked++, new Set());
+	lost.a.orphanSweep();
+	assert.equal(asked, 1);
+});

@@ -218,8 +218,6 @@ export class Actors {
 
 	/** Bulk runs whose parent exited: re-parented to launchd (pid 1) but not a launchd job. */
 	orphans(procs = this.readProcesses()) {
-		const jobs = this.sys.launchdPids?.();
-		if (!jobs) return [];
 		const cutoff = this.now() - this.cfg.orphanGraceSec * 1000;
 		const old = (p) => p.started > 0 && p.started <= cutoff;
 		const byPid = new Map(procs.map((p) => [p.pid, p]));
@@ -227,34 +225,40 @@ export class Actors {
 		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
 		// A tree that holds an agent session is live work, whoever started it: it is never ended.
 		const session = (q) => AGENT.test(label(q.command));
-		const found = runs.filter((r) => r.procs[0].ppid === 1 && !jobs.has(r.rootPid) && old(r) && !r.procs.some(session));
+		const direct = runs.filter((r) => r.procs[0].ppid === 1 && old(r) && !r.procs.some(session));
 		// A run whose own parent lives can still be orphaned higher up: the process launchd adopted above it (a push
 		// check's test pool after the push check exited). That one counts when it is no launchd job and the leader of
 		// its process group is gone: it lost its owner rather than detached itself (tmux, a daemon lead their own group).
-		const adopted = new Map();
+		const above = new Map();
+		const kids = childMap(procs);
 		for (const r of runs) {
 			if (r.procs[0].ppid === 1) continue;
 			const seen = new Set();
 			let cur = byPid.get(r.procs[0].ppid);
 			while (cur && cur.ppid !== 1 && cur.pid > 1 && !seen.has(cur.pid)) (seen.add(cur.pid), (cur = byPid.get(cur.ppid)));
-			if (cur?.ppid === 1 && !jobs.has(cur.pid) && old(cur)) adopted.set(cur.pid, cur);
+			if (cur?.ppid !== 1 || !old(cur) || above.has(cur.pid)) continue;
+			const tree = subtree(cur, kids).filter((q) => q.pid !== process.pid);
+			if (!tree.some((q) => session(q) || matches(this.cfg.neverTouchRe, q.command))) above.set(cur.pid, { top: cur, tree });
 		}
-		if (adopted.size === 0) return found;
-		const groups = this.sys.pgidOf?.([...adopted.keys()]) ?? new Map();
-		const kids = childMap(procs);
-		for (const top of adopted.values()) {
+		// launchctl only when some run has lost its parent: most checks find none.
+		if (direct.length === 0 && above.size === 0) return [];
+		const jobs = this.sys.launchdPids?.();
+		if (!jobs) return [];
+		const found = direct.filter((r) => !jobs.has(r.rootPid));
+		const adopted = [...above.values()].filter(({ top }) => !jobs.has(top.pid));
+		if (adopted.length === 0) return found;
+		const groups = this.sys.pgidOf?.(adopted.map(({ top }) => top.pid)) ?? new Map();
+		for (const { top, tree } of adopted) {
 			const pgid = groups.get(top.pid);
 			if (pgid === undefined || pgid === top.pid || byPid.has(pgid)) continue;
-			const tree = subtree(top, kids).filter((q) => q.pid !== process.pid);
-			if (tree.some((q) => session(q) || matches(this.cfg.neverTouchRe, q.command))) continue;
 			found.push({ id: `${top.pid}@${top.startKey}`, rootPid: top.pid, startKey: top.startKey, command: top.command, procs: tree, cpu: tree.reduce((n, q) => n + (q.cpu || 0), 0) });
 		}
 		return found;
 	}
 
 	/** The orphan lever on its own pace, between incidents too: one line only when it ends something. */
-	orphanSweep() {
-		if (this.cfg.endOrphans) this.endOrphans("sweep", { quiet: true });
+	orphanSweep(procs) {
+		if (this.cfg.endOrphans) this.endOrphans("sweep", { quiet: true, procs });
 	}
 
 	endDeadWork(cause) {
@@ -271,8 +275,7 @@ export class Actors {
 		return this.runDeadWork(cause, argv);
 	}
 
-	endOrphans(cause, { quiet = false } = {}) {
-		const procs = this.readProcesses();
+	endOrphans(cause, { quiet = false, procs = this.readProcesses() } = {}) {
 		const key = (p) => `${p.pid}@${p.startKey}`;
 		const live = new Map(procs.map((p) => [key(p), p]));
 		for (const k of this.termed.keys()) if (!live.has(k)) this.termed.delete(k);
@@ -371,6 +374,9 @@ export class Actors {
 
 	lowerBulk(cause, procs = this.readProcesses()) {
 		// No working folders: every run but a never-touch one is lowered, pausable or not.
+		// A process that has exited is forgotten, so the set holds only what still runs.
+		const live = new Set(procs.map((p) => `${p.pid}@${p.startKey}`));
+		for (const k of this.lowered) if (!live.has(k)) this.lowered.delete(k);
 		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
 		const acted = [];
 		for (const r of runs) {
@@ -462,14 +468,17 @@ export class Actors {
 	 * pausable runs of that kind. Under it: resume the kind's oldest cap pause, one per check,
 	 * never while hot.
 	 */
-	capCheck({ hot = false } = {}) {
+	capCheck({ hot = false, procs: shared } = {}) {
+		// One read of the process table a check, shared with the orphan sweep when the caller passes it.
+		let table;
+		const read = shared ?? (() => (table ??= this.readProcesses()));
 		// A hold of a kind that is no longer capped has no turn to wait for: it is freed.
 		if (!this.cfg.dryRun) {
 			const loose = readRecord(this.cfg.statePath).runs.filter((e) => e.reason === "cap" && !Object.hasOwn(this.cfg.kindCaps, e.kind));
-			if (loose.length) this.resumeEntries(loose, "cap: kind no longer capped", this.readProcesses());
+			if (loose.length) this.resumeEntries(loose, "cap: kind no longer capped", read());
 		}
 		if (Object.keys(this.cfg.kindCaps).length === 0) return;
-		const procs = this.readProcesses();
+		const procs = read();
 		const runs = this.pausableRuns(procs);
 		// A cap hold whose run has exited is forgotten on every check, so it never shows as waiting forever.
 		if (!this.cfg.dryRun) {
