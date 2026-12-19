@@ -278,6 +278,7 @@ public struct SettingsView: View {
                                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(settings.holdSec == sec ? 1 : 0)))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(settings.holdSec == sec ? .isSelected : [])
                         }
                     }
                     .padding(1)

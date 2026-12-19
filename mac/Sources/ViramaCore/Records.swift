@@ -122,6 +122,25 @@ public struct LogLine: @unchecked Sendable {
     }
 }
 
+/// Keeps the parsed log, and reads log.jsonl again only when its size has changed or the log was
+/// rotated (a new file number).
+public final class LogTail {
+    private var key: (size: UInt64, file: UInt64)?
+    private var lines: [LogLine] = []
+
+    public init() {}
+
+    public func load(_ url: URL) -> [LogLine] {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attributes?[.size] as? NSNumber)?.uint64Value ?? 0
+        let file = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+        if let key, key.size == size, key.file == file { return lines }
+        key = (size, file)
+        lines = LogLine.load(url)
+        return lines
+    }
+}
+
 /// Everything read from ~/.virama in one pass.
 public struct EngineState: Sendable {
     public enum Reading: Equatable, Sendable {
@@ -147,8 +166,8 @@ public struct EngineState: Sendable {
     /// A reading older than this means the job stopped.
     public static let staleAfter: TimeInterval = 15
 
-    public static func load(dir: URL, jobInstalled: Bool, now: Date) -> EngineState {
-        let log = LogLine.load(dir.appendingPathComponent("log.jsonl"))
+    public static func load(dir: URL, jobInstalled: Bool, now: Date, logTail: LogTail = LogTail()) -> EngineState {
+        let log = logTail.load(dir.appendingPathComponent("log.jsonl"))
         let liveData = try? Data(contentsOf: dir.appendingPathComponent("live.json"))
         let live = liveData.flatMap { Live.parse($0) }
         let pausedData = try? Data(contentsOf: dir.appendingPathComponent("paused.json"))
