@@ -182,3 +182,21 @@ test("a bad --hours, --history or --since value exits 2 with the usage", () => {
 		assert.doesNotMatch(r.stderr, /RangeError/, args.join(" "));
 	}
 });
+
+test("report and history read --since as a moment: an offset or a written date selects what the same UTC time does", () => {
+	const h = home();
+	const ep = (hh, cpu) => [
+		{ at: `2026-11-26T${hh}:00:00.000Z`, action: "verdict", verdict: "hot", cause: "cpu", cpu, pressure: 1 },
+		{ at: `2026-11-26T${hh}:00:10.000Z`, action: "pause-bulk", result: "paused", processes: 2 },
+		{ at: `2026-11-26T${hh}:01:00.000Z`, action: "verdict", verdict: "cool", cpu: 30, pressure: 1 },
+	];
+	writeFileSync(`${h}/.virama/log.jsonl`, [...ep("10", 91), ...ep("16", 92)].map(line).join(""));
+	for (const since of ["2026-11-26T12:00:00Z", "2026-11-26T07:00:00-05:00", "Nov 26 2026 12:00:00 GMT"]) {
+		const r = run(h, ["report", "--since", since]);
+		assert.equal(r.status, 0, r.stderr);
+		assert.match(r.stdout, /Step-ins so far: 1\n/, `report --since ${since}: ${r.stdout}`);
+		const hist = run(h, ["history", "--since", since]);
+		assert.equal(hist.status, 0, hist.stderr);
+		assert.ok(hist.stdout.includes("CPU 92%") && !hist.stdout.includes("CPU 91%"), `history --since ${since}: ${hist.stdout}`);
+	}
+});

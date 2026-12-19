@@ -50,12 +50,12 @@ export function stepIns(lines) {
 	return episodes.filter((e) => e.ended + e.lowered + e.paused + e.appsQuit.length > 0);
 }
 
-const time = (iso, tz = "America/New_York") =>
+const time = (iso, tz) =>
 	iso ? new Date(iso).toLocaleTimeString("en-US", { hour12: true, timeZone: tz }) : "not yet";
 const pressure = (n) => ({ 1: "green", 2: "yellow", 4: "red" })[n] ?? "unknown";
 
 /** The two-line summary: count, then the last step-in. */
-export function summary(lines, { since = null, tz = "America/New_York" } = {}) {
+export function summary(lines, { since = null, tz } = {}) {
 	const eps = stepIns(since ? lines.filter((l) => l.at >= since) : lines);
 	const last = eps.at(-1);
 	if (!last) return "Step-ins so far: 0\nLast step-in: none yet";
@@ -67,6 +67,6 @@ export function summary(lines, { since = null, tz = "America/New_York" } = {}) {
 	].filter(Boolean).join(", ");
 	const cpu = last.cpuAtEnd === undefined ? `CPU ${last.cpuAtStart}%` : `CPU ${last.cpuAtStart}% to ${last.cpuAtEnd}%`;
 	const mem = last.pressureAtEnd === undefined ? `memory ${pressure(last.pressureAtStart)}` : `memory ${pressure(last.pressureAtStart)} to ${pressure(last.pressureAtEnd)}`;
-	const end = last.cutShort ? "cut short by a restart" : `resolved ${time(last.end, tz)} ET`;
-	return `Step-ins so far: ${eps.length}\nLast step-in: triggered ${time(last.start, tz)} ET · ${did} · ${last.cause} · ${end} · ${cpu} · ${mem}`;
+	const end = last.cutShort ? "cut short by a restart" : `resolved ${time(last.end, tz)}`;
+	return `Step-ins so far: ${eps.length}\nLast step-in: triggered ${time(last.start, tz)} · ${did} · ${last.cause} · ${end} · ${cpu} · ${mem}`;
 }

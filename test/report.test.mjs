@@ -30,7 +30,7 @@ test("only episodes that acted count as step-ins", () => {
 test("the summary gives the count and the last step-in with trigger and resolution times", () => {
 	const s = summary(log, { tz: "UTC" });
 	assert.match(s, /^Step-ins so far: 2\n/);
-	assert.match(s, /triggered 7:03:00 AM ET · quit Slack · memory · resolved 7:03:40 AM ET · CPU 70% to 30% · memory yellow to green/);
+	assert.match(s, /triggered 7:03:00 AM · quit Slack · memory · resolved 7:03:40 AM · CPU 70% to 30% · memory yellow to green/);
 });
 
 test("a vanished run is counted, and since filters older episodes", () => {
