@@ -215,6 +215,18 @@ test("the orphan sweep runs once per actSec whatever the verdict, and only with 
 	assert.equal(sweeps, 0);
 });
 
+test("one actSec check reads the process table once for the cap and the orphan sweep, and asks launchctl only for a lost run", () => {
+	const dir = mkdtempSync(join(tmpdir(), "virama-"));
+	let reads = 0;
+	let launchctl = 0;
+	const procs = ps([[10, 5, "5.0", "node --test a"], [5, 1, "1.0", "/Applications/Claude.app/Contents/MacOS/claude"]]);
+	const sys = { signal: () => true, lower() {}, quitApp: () => true, run: () => true, launchdPids: () => (launchctl++, new Set()) };
+	const d = createDaemon(cfgIn(dir, { endOrphans: true, kindCaps: { "^node --test": 2 } }), { ...quietDeps, log: () => {}, readProcesses: () => (reads++, procs), readCpu: () => 20, readPressure: () => ({ level: 1, ok: true }), sys });
+	d.check();
+	assert.equal(reads, 1, "one ps for both");
+	assert.equal(launchctl, 0, "no run lost its parent");
+});
+
 test("a memory-hot report names the programs that use the most memory", () => {
 	const dir = mkdtempSync(join(tmpdir(), "virama-"));
 	const lines = [];

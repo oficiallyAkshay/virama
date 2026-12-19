@@ -296,9 +296,12 @@ export function createDaemon(initial, deps = {}) {
 		// The per-kind cap keeps its own once-per-actSec pace, whatever the verdict.
 		if (mono() - lastCapAt >= cfg.actSec * 1000) {
 			lastCapAt = mono();
-			actors.capCheck({ hot: state.verdict === "hot" });
+			// One read of the process table serves both, and only when one of them needs it.
+			let table;
+			const procs = () => (table ??= readProcs());
+			actors.capCheck({ hot: state.verdict === "hot", procs });
 			// Orphans on the same pace, between incidents too: a push check that exits mid-run leaves its pool spawning tests.
-			if (cfg.endOrphans) actors.orphanSweep?.();
+			if (cfg.endOrphans) actors.orphanSweep?.(procs());
 		}
 		return { cpu, pressure: p.level, state, action, cleanup: tp.started };
 	}
