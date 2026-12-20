@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { installSpotlight, installSudoers, SPOTLIGHT_SUDOERS_PATH, SUDOERS_PATH, sudoersRule } from "../src/agent.mjs";
+import { installSudoers, SUDOERS_PATH, sudoersRule } from "../src/agent.mjs";
 import { resolveConfig } from "../src/config.mjs";
 import { createDaemon } from "../src/daemon.mjs";
 import { createFseventsd, LOG_SHOW, RESTART } from "../src/fseventsd.mjs";
@@ -142,7 +142,7 @@ test("a dry run and fseventsdRestart: false restart nothing", () => {
 	}
 });
 
-test("the only root commands are the fseventsd restart and the Spotlight helper", async () => {
+test("the only root command the engine runs is the fseventsd restart", async () => {
 	// Every command the code runs with sudo, read from the source.
 	const root = new URL("..", import.meta.url).pathname;
 	const files = [...readdirSync(join(root, "src"), { recursive: true }).map((f) => join("src", f)), ...readdirSync(join(root, "bin")).map((f) => join("bin", f))].filter((f) => f.endsWith(".mjs"));
@@ -154,12 +154,9 @@ test("the only root commands are the fseventsd restart and the Spotlight helper"
 			if (/with administrator privileges/.test(line)) admin.push(f);
 		});
 	}
-	assert.deepEqual(found.map((l) => l.split(":")[0]).sort(), ["src/agent.mjs", "src/agent.mjs", "src/fseventsd.mjs", "src/spotlight.mjs"]);
-	// The Spotlight installer's root steps run behind the macOS admin prompt: the helper and its rule, and nothing else.
-	assert.deepEqual(admin, ["src/agent.mjs"]);
-	const scratch = () => mkdtempSync(join(tmpdir(), "virama-sudo-"));
-	const spot = installSpotlight({ user: "someone", home: scratch(), dir: scratch(), run: () => {} });
-	assert.deepEqual(spot.steps.map((a) => [a[0], a.at(-1)]), [["/bin/mkdir", "/Library/PrivilegedHelperTools"], ["/usr/bin/install", "/Library/PrivilegedHelperTools/virama-spotlight-exclude"], ["/usr/sbin/visudo", spot.steps[2].at(-1)], ["/usr/bin/install", SPOTLIGHT_SUDOERS_PATH]]);
+	assert.deepEqual(found.map((l) => l.split(":")[0]).sort(), ["src/agent.mjs", "src/agent.mjs", "src/fseventsd.mjs"]);
+	// Nothing asks for administrator rights through a script: the Spotlight helper is the Mac app's signed launch daemon.
+	assert.deepEqual(admin, []);
 	assert.deepEqual(RESTART, ["sudo", "-n", "/usr/bin/killall", "fseventsd"]);
 	// The single allowed exception: the installer's one password step, which writes the rule and nothing else.
 	const steps = [];
