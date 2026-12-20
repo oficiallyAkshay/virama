@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d4d4d8"/></pattern>
+  </defs>
+  <rect width="800" height="480" fill="#fafafa"/>
+  <rect width="800" height="480" fill="url(#dots)"/>
+  <!-- The choice sheet in the Virama app; it bleeds off the bottom edge. -->
+  <rect x="190" y="40" width="420" height="470" rx="22" fill="#ffffff" stroke="#e4e4e7"/>
+  <text x="218" y="84" font-size="19" font-weight="600" fill="#18181b">Exclude code folders from Spotlight</text>
+  <rect x="218" y="100" width="330" height="9" rx="4.5" fill="#e4e4e7"/>
+  <rect x="218" y="116" width="250" height="9" rx="4.5" fill="#e4e4e7"/>
+  <!-- The folder list. -->
+  <rect x="218" y="140" width="364" height="92" rx="12" fill="#f4f4f5"/>
+  <rect x="232" y="154" width="150" height="8" rx="4" fill="#d4d4d8"/>
+  <rect x="232" y="172" width="210" height="8" rx="4" fill="#d4d4d8"/>
+  <rect x="232" y="190" width="180" height="8" rx="4" fill="#d4d4d8"/>
+  <rect x="232" y="208" width="196" height="8" rx="4" fill="#d4d4d8"/>
+  <!-- Row one, the recommended way: the one accent. -->
+  <rect x="218" y="248" width="364" height="78" rx="14" fill="#ffffff" stroke="#e4e4e7"/>
+  <text x="236" y="276" font-size="15" font-weight="600" fill="#18181b">Update System Settings</text>
+  <rect x="452" y="262" width="92" height="20" rx="10" fill="#f59e0b"/>
+  <text x="498" y="276" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Recommended</text>
+  <rect x="236" y="292" width="300" height="8" rx="4" fill="#e4e4e7"/>
+  <rect x="236" y="308" width="220" height="8" rx="4" fill="#e4e4e7"/>
+  <!-- Row two, the guided way. -->
+  <rect x="218" y="340" width="364" height="70" rx="14" fill="#ffffff" stroke="#e4e4e7"/>
+  <text x="236" y="368" font-size="15" font-weight="600" fill="#18181b">I'll move the folders myself</text>
+  <rect x="236" y="384" width="280" height="8" rx="4" fill="#e4e4e7"/>
+  <text x="218" y="444" font-size="12.5" fill="#71717a" text-decoration="underline">Not now</text>
+  <rect x="420" y="436" width="162" height="8" rx="4" fill="#e4e4e7"/>
+</svg>
