@@ -4,9 +4,10 @@
 
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
-import { AGENT, endProcesses, mb } from "./leftovers.mjs";
+import { endProcesses, mb } from "./leftovers.mjs";
+import { AGENT, neverEndAny } from "./never-end.mjs";
 import { label, splitExe } from "./names.mjs";
-import { childMap, matches, subtree } from "./proc.mjs";
+import { childMap, subtree } from "./proc.mjs";
 
 const NEVER_CONNECTED_AFTER_MS = 2 * 60_000;
 const END_AFTER_MS = 10 * 60_000;
@@ -102,7 +103,7 @@ export async function endIdleToolServers({ cfg, sys, readProcesses, log, openFil
 
 	const used = (s) => s.tree.some((p) => connected({ proc: p, chain: [...s.tree, ...s.chain] }, files));
 	// The session itself is not looked at: it is often on the never-touch list, and it is never signalled.
-	const kept = (s) => [...s.tree, ...s.chain.slice(0, -1)].some((p) => matches(cfg.neverTouchRe, p.command) || AGENT.test(label(p.command)));
+	const kept = (s) => neverEndAny([...s.tree, ...s.chain.slice(0, -1)], cfg) !== null;
 	const idle = dups
 		.filter((copies) => copies.some(used))
 		.flat()

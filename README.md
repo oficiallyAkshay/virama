@@ -68,6 +68,7 @@ Only the copy and the processes under it are stopped, never the session. The ses
 
 - It acts only on runs that match your bulk list, the apps you list, test runs it proves are left over, and idle tool server copies. Everything else is left alone.
 - It never ends a live session. The only processes of one it ends are idle tool server copies, as above.
+- Some holders are never ended, whatever your settings: agent sessions (`claude`, `codex`, and a desktop app's session), apps installed in `/Applications` or `~/Applications` with their helpers, and the Outcome Factory engine. Every lever that ends a process (orphans, leftover test runs, idle tool servers) asks the same check, and keeps a whole run or copy that holds one. Apps you list in `quitApps` are still asked to quit.
 - It never touches macOS system processes, virtual machines, or any run whose tree matches your never-touch list (your sessions, model calls, servers). The exceptions run as root: the fseventsd restart, allowed by a rule that names that command alone, and the Mac app's Spotlight helper, which can only add folders under your home folder to Spotlight's exclusions and remove the ones it added.
 - It never pauses a run holding a git command, or a run a person is watching in a terminal; those are lowered only.
 - It writes each pause to a record before it pauses. If Virama stops or the Mac restarts, it resumes everything in the record first.
