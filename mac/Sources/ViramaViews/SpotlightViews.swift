@@ -53,16 +53,22 @@ public struct SpotlightSheet: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(folders.count) folder\(folders.count == 1 ? "" : "s") stay out of Spotlight").font(.system(size: 11)).foregroundStyle(.secondary)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(folders, id: \.self) { Text($0).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // A short list shows whole; a long one scrolls.
+            if folders.count <= 6 {
+                rows
+            } else {
+                ScrollView { rows }.frame(maxHeight: 112)
             }
-            .frame(maxHeight: 112)
         }
         .padding(10)
         .inset(radius: 12)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(folders, id: \.self) { Text($0).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var choose: some View {
@@ -117,7 +123,7 @@ public struct SpotlightSheet: View {
         Text("macOS opened System Settings, Login Items. Under Allow in the Background, turn on \u{201C}\(Spotlight.executable)\u{201D}. macOS asks for your password or Touch ID once.")
             .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
+            Image(systemName: "hourglass").foregroundStyle(.secondary)
             Text("Waiting for the switch").foregroundStyle(.secondary)
         }
         HStack {
