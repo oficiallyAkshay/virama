@@ -45,6 +45,8 @@ Everything else is kept: a run you started yourself, one in tmux, one under a se
 
 **What the hot report shows.** Each `hot-report` line names the bulk runs and the programs holding the most CPU and the most memory. It also gives the memory of macOS's file-event service (`fseventsdMb`), and each tool server program running in `toolServerCopiesWarn` (6) or more copies: its copies, their total memory and how many never connected. A tool server is a program an agent session starts, directly or through `npx`; a copy older than 2 minutes with no socket or pipe to any process but its own session counts as never connected. Memory here is what `top` shows, compressed memory included, read once a minute beside the checks. `virama watch` shows the same lines, and a line each time the list of tool servers in many copies changes.
 
+**Memory-hot spells.** Each time memory pressure turns yellow or red and then green again, each for the hold time, Virama writes one `memory-spell` line: its `start` (the first yellow or red reading), its `end` (the first green reading), `lengthSec`, the memory its levers freed (`freedMemMb`) and `byHand`, the count of `virama lower`, `pause`, `resume` and `resume-all` commands run during it. A spell already hot when Virama starts is marked `openAtStart`. At start and then once a day, a `memory-spell-check` line reads the spell lines of the last 7 days: `ok` is true when every one ended within 5 minutes with no hand command. `logFrom` gives the oldest line the log still holds. A process someone ends outside Virama is not seen.
+
 **Idle tool server copies.** Once a minute while CPU or memory is hot, Virama ends tool server copies that sit idle. A copy is ended only when all of these hold:
 
 - it is over 10 minutes old;
