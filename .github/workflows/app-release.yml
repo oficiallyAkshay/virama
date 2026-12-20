@@ -192,6 +192,8 @@ jobs:
         run: |
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/notary.p8"
           APP="build/$APP_NAME.app"
+          # Inside out: each other program in Contents/MacOS (a helper) first, keeping the identifier the build gave it.
+          find "$APP/Contents/MacOS" -type f ! -name "$APP_BINARY" -exec codesign --force --options runtime --timestamp --preserve-metadata=identifier --keychain "$KEYCHAIN" --sign "$EXPECTED_SHA1" {} \;
           codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$EXPECTED_SHA1" "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           ditto -c -k --keepParent "$APP" build/notarize.zip

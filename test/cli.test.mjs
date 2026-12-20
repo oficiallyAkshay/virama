@@ -102,25 +102,10 @@ test("install-agent --fseventsd-restart checks the root rule with visudo, then i
 	assert.match(calls[1], /^\/usr\/bin\/install -m 0440 -o root -g wheel \S+ \/etc\/sudoers\.d\/virama-fseventsd$/);
 });
 
-test("install-agent --spotlight-exclusions installs the helper, then a rule that names it alone, and logs it", { skip: process.platform !== "darwin" }, () => {
-	const h = home();
-	withNode(h);
-	mkdirSync(`${h}/fakebin`);
-	// The stand-in osascript runs the admin script's shell line with a stand-in sudo in front of each command,
-	// which records the call and keeps a copy of each file it is asked to install.
-	writeFileSync(`${h}/fakebin/sudo`, `#!/bin/sh\necho "$@" >> "${h}/sudo.log"\n[ "$1" = /usr/bin/install ] && cat "$8" > "${h}/installed-$(basename "$9")"\ntrue\n`, { mode: 0o755 });
-	writeFileSync(`${h}/fakebin/osascript`, `#!/bin/sh\necho "$2" > "${h}/admin.txt"\nline=$(printf '%s' "$2" | sed -e 's/^do shell script "//' -e 's/" with prompt .*$//' -e 's/ && / \\&\\& sudo /g')\neval "sudo $line"\n`, { mode: 0o755 });
-	const r = spawnSync(process.execPath, [bin, "install-agent", "--spotlight-exclusions"], { encoding: "utf8", env: { ...process.env, HOME: h, USER: "someone", PATH: `${h}/fakebin:${process.env.PATH}` }, timeout: 20_000 });
-	assert.equal(r.status, 0, r.stderr);
-	assert.match(r.stdout, /wrote \/etc\/sudoers\.d\/virama-spotlight/);
-	assert.match(readFileSync(`${h}/admin.txt`, "utf8"), /with administrator privileges/);
-	const calls = readFileSync(`${h}/sudo.log`, "utf8").trim().split("\n");
-	assert.deepEqual(calls.map((c) => c.split(" ")[0]), ["/bin/mkdir", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/install"]);
-	assert.match(calls[1], /^\/usr\/bin\/install -m 0755 -o root -g wheel \S+ \/Library\/PrivilegedHelperTools\/virama-spotlight-exclude$/);
-	assert.equal(readFileSync(`${h}/installed-virama-spotlight`, "utf8"), "someone ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/virama-spotlight-exclude\n");
-	assert.match(readFileSync(`${h}/installed-virama-spotlight-exclude`, "utf8"), /^#!\/bin\/sh\n/);
-	const logged = readFileSync(`${h}/.virama/log.jsonl`, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-	assert.deepEqual(logged.map((l) => [l.action, l.result]), [["spotlight-rule", "installed"]]);
+test("install-agent no longer takes --spotlight-exclusions: the Mac app turns Spotlight exclusions on", () => {
+	const r = spawnSync(process.execPath, [bin, "install-agent", "--spotlight-exclusions"], { encoding: "utf8", env: { ...process.env, HOME: home() }, timeout: 20_000 });
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /Unknown option '--spotlight-exclusions'/);
 });
 
 test("watch shows fseventsd from the live file", () => {

@@ -60,7 +60,7 @@ export async function excludeList(cfg) {
 	return [...real].filter((p) => ![...real].some((o) => o !== p && p.startsWith(`${o}/`))).sort();
 }
 
-/** The Virama Mac app, where it is installed; null when there is none. */
+/** The Virama Mac app, where it is installed (the person's own Applications folder first); null when there is none. */
 export function findApp({ home = homedir(), exists = existsSync } = {}) {
-	return ["/Applications/Virama.app", join(home, "Applications/Virama.app")].find((a) => exists(join(a, "Contents/MacOS/Virama"))) ?? null;
+	return [join(home, "Applications/Virama.app"), "/Applications/Virama.app"].find((a) => exists(join(a, "Contents/MacOS/Virama"))) ?? null;
 }

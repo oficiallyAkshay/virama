@@ -120,13 +120,6 @@ export function createFormatter({ tz, trashPanda = () => null } = {}) {
 				else if (l.result === "dry-run") out.push(line("step", l.at, `cleanup (dry run) · ${why}`, { dim: true }));
 				break;
 			}
-			case "spotlight-exclude":
-				if (l.result === "added") out.push(line("info", l.at, `Spotlight now skips ${l.folders.map((p) => p.replace(/^\/Users\/[^/]+/, "~")).join(", ")}`));
-				else if (l.result?.startsWith("failed")) out.push(line("alert", l.at, `Spotlight exclusions ${l.result}${l.error ? ` · ${l.error}` : ""}`));
-				break;
-			case "spotlight-rule":
-				if (l.result === "installed") out.push(line("info", l.at, "Spotlight rule installed: code folders stay out of Spotlight"));
-				break;
 			case "hot-report":
 				if (l.indexerCpu > 0) out.push(line("info", l.at, `Spotlight indexer uses ${l.indexerCpu}% CPU`));
 				if (typeof l.fseventsdMb === "number") out.push(line("info", l.at, `fseventsd holds ${l.fseventsdMb} MB`));

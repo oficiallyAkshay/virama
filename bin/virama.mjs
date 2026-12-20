@@ -8,16 +8,18 @@ import { createDaemon, makeLogger } from "../src/daemon.mjs";
 import { findRuns, readProcesses } from "../src/proc.mjs";
 import { liveMaxAgeMs, readJson, readLog, readRecord } from "../src/record.mjs";
 import { memoryPressure } from "../src/sensor.mjs";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
-import { agentPath, installSpotlight, installSudoers, jobNode, readAgent, writeAgent } from "../src/agent.mjs";
+import { agentPath, installSudoers, jobNode, readAgent, writeAgent } from "../src/agent.mjs";
 import { summary } from "../src/report.mjs";
+import { excludeList, findApp } from "../src/spotlight.mjs";
 import { maybeAutoUpdate, showNotice, update } from "../src/update.mjs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|resume|resume-all|config|install-agent|update> [--config <file>] [--dry-run]
+const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|resume|resume-all|config|install-agent|spotlight-folders|spotlight-off|update> [--config <file>] [--dry-run]
        virama help | --help | -h   print this usage;  virama --version   print the version
   run         keep checking every interval (the always-on job)
   once        list the bulk runs Virama sees now, and what it may do to each
@@ -31,8 +33,9 @@ const USAGE = `usage: virama <run|once|status|watch|history|report|lower|pause|r
   config      every setting; \`config <key>\` prints one, \`config <key> <value>\` saves it (the running job reloads it)
   report      the step-in count and the last step-in, from the action log (--log <file>, --since <iso>)
   install-agent  write the launchd job that runs Virama at login (you load it) and put virama on the PATH;
-                 --fseventsd-restart and --spotlight-exclusions each install a root rule for that one command
-                 (asks for your password once)
+                 --fseventsd-restart installs a root rule for that one command (asks for your password once)
+  spotlight-folders  the code folders to keep out of Spotlight, as JSON (the Mac app turns this on and adds them)
+  spotlight-off      remove the Mac app's Spotlight helper and every exclusion it added
   update      install the newest version from npm in place of the one the launchd job runs, and restart it`;
 
 const args = process.argv.slice(2);
@@ -51,7 +54,6 @@ try {
 			history: { type: "boolean" },
 			auto: { type: "boolean" },
 			"fseventsd-restart": { type: "boolean" },
-			"spotlight-exclusions": { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 			version: { type: "boolean" },
 		},
@@ -205,11 +207,17 @@ if (cmd === "run") {
 		const { path: rule } = installSudoers({ dir: mkdtempSync(join(tmpdir(), "virama-")) });
 		console.log(`wrote ${rule}: Virama may restart fseventsd, and only that, as root`);
 	}
-	if (flags["spotlight-exclusions"]) {
-		const { path: rule } = installSpotlight({ dir: mkdtempSync(join(tmpdir(), "virama-")) });
-		console.log(`wrote ${rule}: Virama may add folders to Spotlight's exclusions, and only that, as root`);
-		makeLogger(cfg, { write() {} })({ action: "spotlight-rule", result: "installed" });
+} else if (cmd === "spotlight-folders") {
+	console.log(JSON.stringify(await excludeList(cfg)));
+} else if (cmd === "spotlight-off") {
+	// The app holds the helper: only it can remove the helper and ask the helper to undo its exclusions.
+	const app = findApp();
+	if (!app) {
+		console.error("virama: no Virama app in /Applications or ~/Applications, so no Spotlight helper is installed");
+		process.exit(1);
 	}
+	const r = spawnSync(join(app, "Contents/MacOS/Virama"), ["--spotlight-off"], { stdio: "inherit" });
+	process.exit(r.status ?? 1);
 } else {
 	console.error(USAGE);
 	process.exit(cmd ? 2 : 0);
