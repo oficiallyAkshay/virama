@@ -262,6 +262,10 @@ func renderAll() -> Int32 {
         }, "spotlight-6-warning", out)
         try png(SettingsView(settings: settings, startAtLogin: true, spotlight: SpotlightStatus(mode: .helper, wanted: wanted, excluded: Set(wanted))),
                 "spotlight-7-settings", out)
+        try png(SpotlightSheet(step: .choose, folders: code), "spotlight-1-choose-dark", out, dark: true)
+        try png(SpotlightSheet(step: .approve, folders: code), "spotlight-2-approve-dark", out, dark: true)
+        try png(SettingsView(settings: settings, startAtLogin: true, spotlight: SpotlightStatus(mode: .helper, wanted: wanted, excluded: Set(wanted))),
+                "spotlight-7-settings-dark", out, dark: true)
     } catch {
         print("failed: \(error.localizedDescription)")
         return 1
