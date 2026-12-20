@@ -10,10 +10,11 @@ export const EVENTS = Object.freeze({ onHot: "hot", onCPUHot: "cpu-hot", onRAMHo
 export function createHooks(cfg, { sys, log, env = process.env, getuid = () => process.getuid() }) {
 	const signals = { cpu: { hot: null, streak: 0 }, ram: { hot: null, streak: 0 } };
 
-	// A signal changes only after holdChecks readings in a row on the other side, as in decide().
-	function turns(s, hotNow, coolNow) {
+	// A signal changes only after holdChecks readings in a row on the other side (memory turns cold after
+	// memCoolChecks), as in decide().
+	function turns(s, hotNow, coolNow, coolChecks = cfg.holdChecks) {
 		s.streak = (s.hot ? coolNow : hotNow) ? s.streak + 1 : 0;
-		if (s.streak < cfg.holdChecks) return false;
+		if (s.streak < (s.hot ? coolChecks : cfg.holdChecks)) return false;
 		s.hot = !s.hot;
 		s.streak = 0;
 		return true;
@@ -46,7 +47,7 @@ export function createHooks(cfg, { sys, log, env = process.env, getuid = () => p
 		const wasHot = signals.cpu.hot || signals.ram.hot;
 		const fired = [];
 		if (turns(signals.cpu, cpuHot, reading.cpu < cfg.lowMark)) fired.push(signals.cpu.hot ? "onCPUHot" : "onCPUCold");
-		if (turns(signals.ram, ramHot, reading.pressure === 1)) fired.push(signals.ram.hot ? "onRAMHot" : "onRAMCold");
+		if (turns(signals.ram, ramHot, reading.pressure === 1, cfg.memCoolChecks ?? cfg.holdChecks)) fired.push(signals.ram.hot ? "onRAMHot" : "onRAMCold");
 		const isHot = signals.cpu.hot || signals.ram.hot;
 		if (!wasHot && isHot) fired.push("onHot");
 		if (wasHot && !isHot) fired.push("onCold");

@@ -1,6 +1,6 @@
 // One log line per memory-hot spell, and the daily check that reads those lines back.
 // A spell starts at the first yellow or red reading of a run that holds for the hold time, and ends at the
-// first green reading of a run that holds for the hold time, the same edges the onRAMHot and onRAMCold scripts use.
+// first green reading of a run that holds for memCoolSec, the same edges the onRAMHot and onRAMCold scripts use.
 
 /** A spell should end within this many seconds, with no hand step. */
 export const SPELL_LIMIT_SEC = 300;
@@ -37,7 +37,7 @@ export function spellTracker(cfg) {
 			return null;
 		}
 		if (streak++ === 0) edgeAt = at;
-		if (streak < cfg.holdChecks) return null; // read each time: a reloaded setting counts at once
+		if (streak < (hot ? (cfg.memCoolChecks ?? cfg.holdChecks) : cfg.holdChecks)) return null; // read each time: a reloaded setting counts at once
 		hot = !hot;
 		streak = 0;
 		if (hot) {
