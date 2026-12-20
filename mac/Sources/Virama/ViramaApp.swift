@@ -22,7 +22,7 @@ struct ViramaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(model: model)
+            MenuContent(model: model, spotlight: model.spotlight)
         } label: {
             // The menu bar draws images and text only, so the label is rendered to an image.
             Image(nsImage: model.iconImage)
@@ -34,15 +34,21 @@ struct ViramaApp: App {
 
 struct MenuContent: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var spotlight: SpotlightController
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            PanelView(tab: model.tab, load: model.loadPanel, disk: model.diskPanel, failure: model.failure,
+            VStack(alignment: .leading, spacing: 10) {
+                if let warning = spotlight.status.warning {
+                    SpotlightWarning(text: warning, addInSettings: { spotlight.act(.manual) }, useHelper: { spotlight.act(.useHelper) })
+                }
+                PanelView(tab: model.tab, load: model.loadPanel, disk: model.diskPanel, failure: model.failure,
                       onTab: { model.tab = $0 }, onLoad: { model.perform($0) }, onDisk: { model.perform($0) },
                       onUpdate: { model.update() }, onRetry: { model.retry() },
                       onSettings: { withAnimation(Motion.move) { model.showSettings.toggle() } })
+            }
             if model.showSettings {
-                SettingsView(settings: model.settings, startAtLogin: model.startAtLogin, canQuit: true) { model.change($0) }
+                SettingsView(settings: model.settings, startAtLogin: model.startAtLogin, spotlight: spotlight.status, canQuit: true) { model.change($0) }
                     .transition(Motion.appear)
             }
         }

@@ -240,6 +240,7 @@ public enum SettingsChange: Equatable, Sendable {
     case watchOnly(Bool)
     case startAtLogin(Bool)
     case autoUpdate(Bool)
+    case spotlight(Bool)
     case helpers
     case quit
 }
@@ -247,12 +248,15 @@ public enum SettingsChange: Equatable, Sendable {
 public struct SettingsView: View {
     let settings: ViramaCore.Settings
     let startAtLogin: Bool
+    let spotlight: SpotlightStatus?
     let change: (SettingsChange) -> Void
     let canQuit: Bool
 
-    public init(settings: ViramaCore.Settings, startAtLogin: Bool, canQuit: Bool = false, change: @escaping (SettingsChange) -> Void = { _ in }) {
+    public init(settings: ViramaCore.Settings, startAtLogin: Bool, spotlight: SpotlightStatus? = nil, canQuit: Bool = false,
+                change: @escaping (SettingsChange) -> Void = { _ in }) {
         self.settings = settings
         self.startAtLogin = startAtLogin
+        self.spotlight = spotlight
         self.canQuit = canQuit
         self.change = change
     }
@@ -294,6 +298,8 @@ public struct SettingsView: View {
                 toggle("Keep the file watcher small", "Restarts it past \(settings.fseventsdRestartMb) MB", settings.fseventsdRestart) { .fileWatcher($0) }
                 Divider().opacity(0.5)
                 toggle("Watch only, take no step", "", settings.dryRun) { .watchOnly($0) }
+                Divider().opacity(0.5)
+                toggle("Keep code folders out of Spotlight", spotlightLine, spotlight.map { $0.mode != .off } ?? false) { .spotlight($0) }
             }
             group("App") {
                 toggle("Start at login", "", startAtLogin) { .startAtLogin($0) }
@@ -315,6 +321,15 @@ public struct SettingsView: View {
         .padding(14)
         .frame(width: 340)
         .surface()
+    }
+
+    private var spotlightLine: String {
+        guard let spotlight else { return "" }
+        switch spotlight.mode {
+        case .off: return "Spotlight takes CPU from agent work"
+        case .helper: return spotlight.summary
+        case .manual: return "You add the folders \u{B7} " + spotlight.summary
+        }
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

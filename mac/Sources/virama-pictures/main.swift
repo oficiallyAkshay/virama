@@ -244,6 +244,24 @@ func renderAll() -> Int32 {
             NoticeView(notice: Notice(title: "Cool again", text: "2 runs lost: their session ended while paused"), logo: art.logo, island: true)
             NoticeView(notice: Notice(title: "Hot", text: "CPU 97% \u{B7} pausing test runs"), logo: art.logo, island: false)
         }.frame(width: 460), "notices", out)
+
+        // Keeping code folders out of Spotlight: each screen of the sheet, the guide, the warning and the switch.
+        let code = ["~/Desktop/atlas", "~/code/orbit", "~/work/agents", "~/wt/virama", "~/projects/site"]
+        let wanted = code.map { "/Users/me" + $0.dropFirst() }
+        try png(SpotlightSheet(step: .choose, folders: code), "spotlight-1-choose", out)
+        try png(SpotlightSheet(step: .approve, folders: code), "spotlight-2-approve", out)
+        try png(SpotlightSheet(step: .done("5 folders excluded from Spotlight"), folders: code), "spotlight-3-done", out)
+        try png(SpotlightSheet(step: .failed("macOS refused access to Spotlight's list: give Full Disk Access to \(Spotlight.name)"), folders: code),
+                "spotlight-4-failed", out)
+        try png(SpotlightGuide(rows: code.enumerated().map { SpotlightGuide.Row(path: wanted[$0.offset], shown: $0.element, done: $0.offset < 2) }),
+                "spotlight-5-guide", out)
+        let manual = SpotlightStatus(mode: .manual, wanted: wanted + ["/Users/me/code/new-repo"], excluded: Set(wanted))
+        try png(VStack(alignment: .leading, spacing: 10) {
+            SpotlightWarning(text: manual.warning ?? "")
+            PanelView(tab: .load, load: load(running(live(cpu: 34, mem: 8.4))), disk: quiet)
+        }, "spotlight-6-warning", out)
+        try png(SettingsView(settings: settings, startAtLogin: true, spotlight: SpotlightStatus(mode: .helper, wanted: wanted, excluded: Set(wanted))),
+                "spotlight-7-settings", out)
     } catch {
         print("failed: \(error.localizedDescription)")
         return 1
