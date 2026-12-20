@@ -1,4 +1,4 @@
-// Memory lever: end `node --test` runs whose owning session has ended.
+// Memory sweep finder: `node --test` runs whose owning session has ended.
 //
 // A Claude Code session puts its own process number (CLAUDE_PID) and session id (CLAUDE_CODE_SESSION_ID)
 // into the environment of everything it starts. That survives a wrapper shell and an adoption by launchd,
@@ -9,10 +9,9 @@ import { basename } from "node:path";
 import { label, splitExe } from "./names.mjs";
 import { neverEndAny } from "./never-end.mjs";
 import { childMap, matches, subtree } from "./proc.mjs";
-import { updateRecord } from "./record.mjs";
+import { mb, sweep } from "./sweep.mjs";
 
 const SHELL = /^-?(sh|bash|zsh|dash)$/;
-const keyOf = (p) => `${p.pid}@${p.startKey}`;
 
 /**
  * The session marks of each process, from `ps` lines of "pid start command environment". Only what
@@ -100,86 +99,50 @@ export function keepReason({ root, above, tree }, { procs, cfg, jobs, owners }) 
 	return null;
 }
 
-export const mb = (list) => Math.round(list.reduce((n, p) => n + (p.rssKb || 0), 0) / 1024);
-
-/**
- * Ask these processes to stop, force the ones still here while `stillHot`, and drop them from the pause record.
- * Each signal goes only to a process that is still the one that was checked: same number, same start.
- * `recheck` reads the proof again just before each signal and returns the processes it still holds for.
- */
-export async function endProcesses(list, { cfg, sys, readProcesses, stillHot, recheck = (some) => some }) {
-	const here = (some) => {
-		const live = new Set(readProcesses().filter((p) => !p.stat.startsWith("Z")).map(keyOf));
-		return some.filter((p) => live.has(keyOf(p)));
-	};
-	const send = (some, sig) => {
-		for (const p of [...some].reverse()) {
-			sys.signal(p.pid, sig);
-			sys.signal(p.pid, "SIGCONT"); // a paused process acts on a stop only once it runs again
+/** Finder: test runs whose session has ended for certain (keepReason), each as a candidate for the judge. */
+export const leftoverFinder = {
+	action: "end-leftover-tests",
+	find({ cfg, sys, readProcesses }) {
+		const procs = readProcesses();
+		const runs = testRuns(procs);
+		if (runs.length === 0) return { candidates: [], kept: {} };
+		const jobs = sys.launchdPids();
+		const owners = sys.owners(procs);
+		if (!jobs || !owners) return { skipped: "skipped: cannot read who owns each process" };
+		const kept = {};
+		const candidates = [];
+		for (const run of runs) {
+			const why = keepReason(run, { procs, cfg, jobs, owners });
+			if (why) kept[why] = (kept[why] ?? 0) + 1;
+			else
+				candidates.push({
+					pid: run.root.pid,
+					startKey: run.root.startKey,
+					class: "leftover-test",
+					mb: mb(run.tree),
+					tree: run.tree,
+					guard: [...run.above, ...run.tree],
+					proof: { sessionGone: true },
+					summary: { run: label(run.root.command), processes: run.tree.length, memMb: mb(run.tree) },
+					run,
+					owners,
+				});
 		}
-	};
-	let keptOnRecheck = 0;
-	const sure = (some) => {
-		const ok = recheck(some);
-		keptOnRecheck += some.length - ok.length;
-		return ok;
-	};
-	const targets = sure(here(list));
-	send(targets, "SIGTERM");
-	await sys.wait(cfg.orphanKillSec * 1000);
-	let left = here(targets);
-	let forced = 0;
-	const force = left.length && stillHot() ? sure(left) : [];
-	if (force.length) {
-		forced = force.length;
-		send(force, "SIGKILL");
-		await sys.wait(1000);
-		left = here(left);
-	}
-	const still = new Set(left.map(keyOf));
-	const gone = targets.filter((p) => !still.has(keyOf(p)));
-	const goneKeys = new Set(gone.map(keyOf));
-	updateRecord(cfg.statePath, (rec) => {
-		const keep = rec.runs.filter((e) => !goneKeys.has(`${e.rootPid}@${e.startKey}`));
-		return keep.length === rec.runs.length ? null : { runs: keep };
-	});
-	return { gone, left, forced, keptOnRecheck };
-}
-
-/** One pass. Logs one line; returns when every ended run is gone or was given up on. */
-export async function endLeftoverTests({ cfg, sys, readProcesses, log, stillHot = () => true }, cause) {
-	if (!cfg.endLeftoverTests) return;
-	const say = (fields) => log({ action: "end-leftover-tests", cause, ...fields });
-	const procs = readProcesses();
-	const runs = testRuns(procs);
-	if (runs.length === 0) return say({ result: "none found", kept: {} });
-	const jobs = sys.launchdPids();
-	const owners = sys.owners(procs);
-	if (!jobs || !owners) return say({ result: "skipped: cannot read who owns each process" });
-
-	const kept = {};
-	const found = [];
-	for (const run of runs) {
-		const why = keepReason(run, { procs, cfg, jobs, owners });
-		if (why) kept[why] = (kept[why] ?? 0) + 1;
-		else found.push(run);
-	}
-	if (found.length === 0) return say({ result: "none found", kept });
-	const summary = found.map((r) => ({ run: label(r.root.command), processes: r.tree.length, memMb: mb(r.tree) }));
-	if (cfg.dryRun) return say({ result: "dry-run", runs: summary, kept });
-
-	// The session may come back between the check and a signal, and the force-end waits orphanKillSec:
-	// read the proof again, from a fresh process table and fresh marks, before each one. Unreadable: no proof.
-	const recheck = (some) => {
+		return { candidates, kept };
+	},
+	// The session may come back between the check and a signal, and the force-end waits orphanKillSec: read the
+	// proof again from a fresh process table and fresh marks. Unreadable: no proof.
+	recheck(candidates, { cfg, sys, readProcesses }) {
 		const now = readProcesses();
-		const jobsNow = sys.launchdPids();
+		const jobs = sys.launchdPids();
 		const ownersNow = sys.owners(now);
-		if (!jobsNow || !ownersNow) return [];
-		const marks = new Map([...owners, ...ownersNow]);
-		const still = new Set(found.filter((r) => !keepReason(r, { procs: now, cfg, jobs: jobsNow, owners: marks })).flatMap((r) => r.tree.map(keyOf)));
-		return some.filter((p) => still.has(keyOf(p)));
-	};
-	const { gone, left, forced, keptOnRecheck } = await endProcesses(found.flatMap((r) => r.tree), { cfg, sys, readProcesses, stillHot, recheck });
-	const result = left.length ? "asked to stop; some still running" : gone.length ? "ended" : "none ended: its session came back";
-	say({ result, processes: gone.length, forced, freedMemMb: mb(gone), runs: summary, kept, ...(keptOnRecheck && { keptOnRecheck }) });
+		if (!jobs || !ownersNow) return null;
+		return candidates.map((c) => (keepReason(c.run, { procs: now, cfg, jobs, owners: new Map([...c.owners, ...ownersNow]) }) ? null : { sessionGone: true }));
+	},
+};
+
+/** One sweep of leftover test runs. Logs one line; returns when every ended run is gone or was given up on. */
+export async function endLeftoverTests({ cfg, ...rest }, cause) {
+	if (!cfg.endLeftoverTests) return;
+	return sweep({ finder: leftoverFinder, cfg, ...rest }, cause);
 }

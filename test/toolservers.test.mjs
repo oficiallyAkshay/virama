@@ -191,6 +191,17 @@ test("while hot, a tool server copy over 10 minutes old that never connected is 
 	assert.deepEqual([forced.sent("SIGKILL"), forced.lines[0].forced], [[202], 1], "one that ignores the stop is force-ended");
 });
 
+test("a copy that connects between the judge and the stop is kept", async () => {
+	const procs = idleWorld();
+	let reads = 0;
+	// The first read finds 202 idle; by the recheck just before the stop it holds a connection.
+	const openFiles = async (pids) => openFilesOf(procs, reads++ === 0 ? [201, 305] : [201, 305, 202])(pids);
+	const r = await daemonRun({}, { openFiles });
+	assert.deepEqual(r.sent("SIGTERM"), [206, 306], "202 is kept, the copy still idle is ended");
+	assert.equal(r.lines[0].keptOnRecheck, 1);
+	assert.deepEqual(r.lines[0].ends, [{ class: "idle-tool-server", why: "idle past its mark", run: "node bridge.mjs", freedMemMb: 2 }]);
+});
+
 test("no tool server is ended while cool, in a dry run, when switched off, or when open files are unreadable", async () => {
 	assert.deepEqual((await daemonRun({}, { cpu: 20 })).signals, []);
 	assert.deepEqual((await daemonRun({ endIdleToolServers: false })).signals, []);
