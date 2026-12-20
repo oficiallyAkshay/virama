@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     var plist: URL { return home.appendingPathComponent("Library/LaunchAgents/dev.virama.plist") }
 
     private lazy var setup = SetupController(model: self)
+    private(set) lazy var spotlight = SpotlightController(model: self)
     private let overlay = Overlay()
     private var timer: Timer?
     private var chain: Task<Void, Never>?
@@ -66,6 +67,7 @@ final class AppModel: ObservableObject {
         if state.reading == .notSetUp {
             Task { @MainActor in setup.open(at: .welcome) }
         }
+        _ = spotlight
     }
 
     func refresh() {
@@ -143,6 +145,10 @@ final class AppModel: ObservableObject {
         let line = said.split(separator: "\n").last.map(String.init) ?? "No answer"
         failure = Failure(what: what, said: "Virama said: \"\(line)\".")
         retryAction = retry
+    }
+
+    func showFailure(_ what: String, said: String) {
+        failed(what, said) {}
     }
 
     func retry() {
@@ -250,6 +256,7 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(on, forKey: "checkForUpdates")
             virama([Command.set("autoUpdate", on)], what: what)
         case .startAtLogin(let on): setStartAtLogin(on)
+        case .spotlight(let on): if on { spotlight.open() } else { spotlight.turnOff() }
         case .helpers: setup.open(at: .helpers)
         case .quit: NSApp.terminate(nil)
         }
