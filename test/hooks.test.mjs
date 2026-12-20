@@ -12,7 +12,7 @@ const SCRIPTS = { onHot: ["hot.sh"], onCPUHot: ["cpu-hot.sh"], onRAMHot: ["ram-h
 
 function cfgOf(extra = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "virama-hooks-"));
-	return resolveConfig({ intervalSec: 1, holdSec: 3, actSec: 1, ...SCRIPTS, ...extra }, { home: dir });
+	return resolveConfig({ intervalSec: 1, holdSec: 3, memCoolSec: 3, actSec: 1, ...SCRIPTS, ...extra }, { home: dir });
 }
 
 function fakeSys() {

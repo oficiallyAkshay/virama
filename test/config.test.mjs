@@ -21,6 +21,8 @@ test("the leftover lever and the tool server mark have defaults and checks", () 
 	const set = resolveConfig({ endLeftoverTests: false, endLeftoverTestsEverySec: 60, toolServerCopiesWarn: 2 });
 	assert.deepEqual([set.endLeftoverTests, set.endLeftoverTestsEverySec, set.toolServerCopiesWarn], [false, 60, 2]);
 	assert.throws(() => resolveConfig({ endLeftoverTests: "yes" }), /endLeftoverTests must be true or false/);
+	assert.throws(() => resolveConfig({ memCoolSec: 20 }), /memCoolSec must be at least holdSec/);
+	assert.equal(resolveConfig({ intervalSec: 10, actSec: 10 }).memCoolChecks, 12);
 	for (const v of [59, 300.5, "300"]) assert.throws(() => resolveConfig({ endLeftoverTestsEverySec: v }), /60 or more/, String(v));
 	for (const v of [1, 6.5, null]) assert.throws(() => resolveConfig({ toolServerCopiesWarn: v }), /2 or more/, String(v));
 });

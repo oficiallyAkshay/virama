@@ -12,6 +12,7 @@ export const DEFAULTS = Object.freeze({
 	intervalSec: 1, // seconds between readings
 	actSec: 10, // at most one step or resume this often, so each step's effect shows before the next
 	holdSec: 30, // how long a reading must hold before it counts
+	memCoolSec: 120, // how long memory pressure must hold green before a memory-hot spell ends
 	statePath: null, // pause record; null = <home>/.virama/paused.json
 	verdictPath: null, // the "hot"/"cool" file, written every check; null = <home>/.virama/verdict
 	logPath: null, // JSON-lines log of verdicts, actions and a reading a minute; null = <home>/.virama/log.jsonl
@@ -103,10 +104,11 @@ export function resolveConfig(raw = {}, { home = process.env.HOME ?? "." } = {})
 	checkMark("highMark", c.highMark);
 	checkMark("lowMark", c.lowMark);
 	if (c.lowMark >= c.highMark) throw new ConfigError("lowMark must be below highMark");
-	for (const k of ["intervalSec", "holdSec", "actSec"]) {
+	for (const k of ["intervalSec", "holdSec", "memCoolSec", "actSec"]) {
 		if (!Number.isInteger(c[k]) || c[k] < 1) throw new ConfigError(`${k} must be a whole number of seconds, 1 or more`);
 	}
 	if (c.holdSec < c.intervalSec) throw new ConfigError("holdSec must be at least intervalSec");
+	if (c.memCoolSec < c.holdSec) throw new ConfigError("memCoolSec must be at least holdSec");
 	if (c.actSec < c.intervalSec) throw new ConfigError("actSec must be at least intervalSec");
 	if (!Array.isArray(c.quitApps) || c.quitApps.some((a) => typeof a !== "string" || a === "")) {
 		throw new ConfigError("quitApps must be a list of app names");
@@ -156,6 +158,7 @@ export function resolveConfig(raw = {}, { home = process.env.HOME ?? "." } = {})
 		lowerOnlyRe: checkPatterns("lowerOnly", c.lowerOnly),
 		lowerOnlyUnderRe: checkPatterns("lowerOnlyUnder", c.lowerOnlyUnder),
 		holdChecks: Math.ceil(c.holdSec / c.intervalSec),
+		memCoolChecks: Math.ceil(c.memCoolSec / c.intervalSec),
 		livePath: `${dir}/live.json`,
 		lockPath: `${dir}/virama.pid`,
 		updatePath: `${dir}/update.json`,

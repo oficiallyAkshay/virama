@@ -4,7 +4,7 @@
 // 2 warning (yellow), 4 critical (red).
 
 export function initialState() {
-	return { verdict: "cool", step: 0, hotStreak: 0, coolStreak: 0, cause: null };
+	return { verdict: "cool", step: 0, hotStreak: 0, coolStreak: 0, greenStreak: 0, memSeen: false, cause: null };
 }
 
 /**
@@ -23,6 +23,8 @@ export function decide(prev, reading, cfg, pausedCount, canAct = true) {
 		...prev,
 		hotStreak: hotNow ? prev.hotStreak + 1 : 0,
 		coolStreak: coolNow ? prev.coolStreak + 1 : 0,
+		greenStreak: reading.pressure === 1 ? (prev.greenStreak ?? 0) + 1 : 0,
+		memSeen: Boolean(prev.memSeen) || memHot,
 	};
 
 	if (s.verdict === "cool") {
@@ -47,8 +49,10 @@ export function decide(prev, reading, cfg, pausedCount, canAct = true) {
 		const step = Math.min(s.step + 1, 4);
 		return { state: { ...s, step, cause }, action: { kind: "step", step, cause } };
 	}
-	if (s.coolStreak >= cfg.holdChecks) {
-		const next = { ...s, verdict: "cool", step: 0, cause: null };
+	// After yellow or red memory, it must also hold green for memCoolSec, so a short dip inside a memory-hot
+	// spell keeps it one spell.
+	if (s.coolStreak >= cfg.holdChecks && (!s.memSeen || s.greenStreak >= (cfg.memCoolChecks ?? cfg.holdChecks))) {
+		const next = { ...s, verdict: "cool", step: 0, memSeen: false, cause: null };
 		return { state: next, action: pausedCount > 0 && canAct ? { kind: "resume" } : { kind: "none", why: "cooled" } };
 	}
 	return { state: s, action: { kind: "none", why: "holding: between the marks" } };

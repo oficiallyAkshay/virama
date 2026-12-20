@@ -87,3 +87,12 @@ test("readings every second, but at most one step per 10 s", () => {
 	// Hot after 30 readings (30 s), then the next steps 10 s apart.
 	assert.deepEqual(steps, [[29, 1], [39, 2], [49, 3], [59, 4], [69, 4]]);
 });
+
+test("after yellow memory the verdict turns cool only after 2 minutes of green, while CPU alone cools after 30 seconds", () => {
+	const mem = { cpu: 20, pressure: 2 };
+	const green = { cpu: 20, pressure: 1 };
+	const dip = drive([mem, mem, mem, ...Array(11).fill(green), mem, ...Array(12).fill(green)]);
+	assert.equal(dip.actions.filter((a) => a.why === "cooled").length, 1);
+	assert.equal(dip.actions.at(-1).why, "cooled");
+	assert.equal(drive([hot, hot, hot, green, green, green]).s.verdict, "cool");
+});
