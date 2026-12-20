@@ -185,7 +185,7 @@ test("while hot, a tool server copy over 10 minutes old that never connected is 
 		const [line] = r.lines;
 		assert.deepEqual([line.result, line.processes, line.freedMemMb, line.forced], ["ended", 3, 3, 0]);
 		assert.deepEqual(line.runs, [{ run: "node bridge.mjs", processes: 1, memMb: 1 }, { run: "node bridge.mjs", processes: 2, memMb: 2 }]);
-		assert.equal(r.lines.length, 1, "nothing left to end: no more lines");
+		assert.deepEqual(r.lines.slice(1).map((l) => l.result), ["none idle", "none idle"], "nothing left to end: each later pass logs that");
 	}
 	const forced = await daemonRun({}, { stubborn: [202] });
 	assert.deepEqual([forced.sent("SIGKILL"), forced.lines[0].forced], [[202], 1], "one that ignores the stop is force-ended");

@@ -11,6 +11,7 @@ import { mainProc, runName } from "./names.mjs";
 import { findRuns, readProcesses } from "./proc.mjs";
 import { readLog, takeInstanceLock, writeLive, writeVerdict } from "./record.mjs";
 import { spellCheck, spellLine, spellTracker } from "./spells.mjs";
+import { sweepDay } from "./sweeps.mjs";
 import { performance } from "node:perf_hooks";
 import { cpuMeter, diskFreePct, memoryPressure, memoryUse, readSysctl, swapUsedPct } from "./sensor.mjs";
 import { readOpenFiles, toolServerReport } from "./toolservers.mjs";
@@ -124,6 +125,7 @@ export function createDaemon(initial, deps = {}) {
 	const spells = spellTracker(cfg);
 	const readLines = deps.readLog ?? (() => (cfg.logPath ? readLog(cfg.logPath) : []));
 	let lastSpellCheckAt = -Infinity;
+	let orphanSweeps = 0; // quiet orphan sweeps since the last minute reading, which records their count
 
 	/** With runTrashPanda on: Virama's disk reading for the screen, the in-charge signal, and at most one cleanup start. */
 	function trashPanda(pressure) {
@@ -272,7 +274,8 @@ export function createDaemon(initial, deps = {}) {
 		if (mono() - lastReadingAt >= 60_000) {
 			lastReadingAt = mono();
 			const cpu10s = recentCpu.reduce((a, b) => a + b, 0) / recentCpu.length;
-			log({ action: "reading", cpu10s: Math.round(cpu10s), pressure: p.level, verdict: state.verdict, cause: state.cause, highMark: cfg.highMark, lowMark: cfg.lowMark, holdSec: cfg.holdSec, step: state.step, swapPct: swap === null ? null : Math.round(swap) });
+			log({ action: "reading", cpu10s: Math.round(cpu10s), pressure: p.level, verdict: state.verdict, cause: state.cause, highMark: cfg.highMark, lowMark: cfg.lowMark, holdSec: cfg.holdSec, step: state.step, swapPct: swap === null ? null : Math.round(swap), ...(orphanSweeps ? { orphanSweeps } : {}) });
+			orphanSweeps = 0;
 			// The minute's memory reading, fseventsd's included, in the background: top takes about a quarter second, too slow for every check.
 			refresh();
 			// Idle tool server copies, on the same minute while CPU or memory is hot.
@@ -281,7 +284,10 @@ export function createDaemon(initial, deps = {}) {
 			if (cfg.autoUpdate && state.verdict !== "hot") deps.autoUpdate?.(cfg);
 			if (mono() - lastSpellCheckAt >= 86_400_000) {
 				lastSpellCheckAt = mono();
-				log(spellCheck(readLines(), now()));
+				const lines = readLines();
+				log(spellCheck(lines, now()));
+				// Each lever's sweeps and freed memory, and the hot minutes, of the last day.
+				log(sweepDay(lines, now()));
 			}
 			// The opt-in daily counts, sent by a process of their own.
 			if (cfg.metrics && !cfg.dryRun) deps.metrics?.(cfg);
@@ -305,7 +311,10 @@ export function createDaemon(initial, deps = {}) {
 			const procs = () => (table ??= readProcs());
 			actors.capCheck({ hot: state.verdict === "hot", procs });
 			// Orphans on the same pace, between incidents too: a push check that exits mid-run leaves its pool spawning tests.
-			if (cfg.endOrphans) actors.orphanSweep?.(procs());
+			if (cfg.endOrphans) {
+				actors.orphanSweep?.(procs());
+				orphanSweeps++;
+			}
 		}
 		return { cpu, pressure: p.level, state, action, cleanup: tp.started };
 	}

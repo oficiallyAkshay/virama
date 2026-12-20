@@ -11,7 +11,7 @@ export const SPELL_CHECK_DAYS = 7;
 const byHand = (l) => l.cause === "by hand" || l.why === "by hand" || l.why === "resume-all command";
 
 /** The memory one log line says Virama freed, in MB. */
-function freedMb(l) {
+export function freedMb(l) {
 	if (typeof l.freedMemMb === "number") return l.freedMemMb;
 	if (l.action === "end-dead-work" && /^(ended orphan|force-ended)/.test(l.result ?? "")) return (l.runs ?? []).reduce((n, r) => n + (r.memMb ?? 0), 0);
 	if (l.action === "fseventsd-restart" && l.result === "restarted") return Math.max(0, (l.beforeMb ?? 0) - (l.afterMb ?? 0));

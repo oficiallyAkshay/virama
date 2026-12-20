@@ -82,7 +82,7 @@ export function readOpenFiles(pids) {
 /**
  * One pass over copies of the same command line. A copy is idle when it is over 10 minutes old and nothing in
  * its tree ever connected, while another copy did: a program with no connected copy may do all its work
- * through its session, so none of its copies counts. Logs a line only when there is something to say.
+ * through its session, so none of its copies counts. Logs one line each pass, so every sweep is recorded.
  */
 export async function endIdleToolServers({ cfg, sys, readProcesses, log, openFiles = readOpenFiles, stillHot = () => true, now = Date.now() }, cause) {
 	if (!cfg.endIdleToolServers) return;
@@ -97,7 +97,7 @@ export async function endIdleToolServers({ cfg, sys, readProcesses, log, openFil
 	}
 	const old = (s) => now - s.proc.started >= END_AFTER_MS;
 	const dups = [...groups.values()].filter((copies) => copies.length > 1 && copies.some(old));
-	if (dups.length === 0) return;
+	if (dups.length === 0) return say({ result: "none idle" });
 	const files = await openFiles([...new Set(dups.flat().flatMap((s) => [...s.tree, ...s.chain].map((p) => p.pid)))]);
 	if (!files) return say({ result: "skipped: cannot read open files" });
 
@@ -108,7 +108,7 @@ export async function endIdleToolServers({ cfg, sys, readProcesses, log, openFil
 		.filter((copies) => copies.some(used))
 		.flat()
 		.filter((s) => old(s) && s.tree.every((p) => files.has(p.pid)) && !used(s) && !kept(s));
-	if (idle.length === 0) return;
+	if (idle.length === 0) return say({ result: "none idle" });
 	const runs = idle.map((s) => ({ run: label(s.proc.command), processes: s.tree.length, memMb: mb(s.tree) }));
 	if (cfg.dryRun) return say({ result: "dry-run", runs });
 

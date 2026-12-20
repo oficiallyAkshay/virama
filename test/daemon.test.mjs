@@ -215,6 +215,25 @@ test("the orphan sweep runs once per actSec whatever the verdict, and only with 
 	assert.equal(sweeps, 0);
 });
 
+test("every orphan sweep is counted on the minute reading, and the daily sweep line reads the counts back", () => {
+	const dir = mkdtempSync(join(tmpdir(), "virama-"));
+	const actors = { paused: () => [], step() {}, resume() {}, capCheck() {}, memoryLevers: () => Promise.resolve(), orphanSweep() {} };
+	const start = Date.parse("2026-12-20T12:00:00Z");
+	let t = start;
+	const lines = [];
+	const log = (l) => lines.push({ at: new Date(t).toISOString(), ...l });
+	const d = createDaemon(cfgIn(dir, { endOrphans: true, intervalSec: 1, actSec: 10 }), { ...quietDeps, log, readLog: () => lines, actors, readProcesses: () => [], readCpu: () => 20, readPressure: () => ({ level: 1, ok: true }), now: () => t, mono: () => t });
+	for (let i = 0; i < 121; i++, t += 1000) d.check();
+	const readings = lines.filter((l) => l.action === "reading");
+	assert.deepEqual(readings.map((l) => l.orphanSweeps), [undefined, 6, 6], "the first reading comes before the first sweep");
+	assert.deepEqual(lines.filter((l) => l.action === "sweep-day").map((l) => l.sweeps.orphans), [0], "one daily line, at the first minute");
+	t = start + 86_400_000;
+	d.check();
+	const day = lines.filter((l) => l.action === "sweep-day").at(-1);
+	const counted = lines.filter((l) => l.action === "reading").reduce((n, l) => n + (l.orphanSweeps ?? 0), 0);
+	assert.deepEqual([day.sweeps.orphans, counted, day.hotMin], [13, 13, 0], "a day later, the line counts every sweep of the day: 121 s at one per 10 s");
+});
+
 test("one actSec check reads the process table once for the cap and the orphan sweep, and asks launchctl only for a lost run", () => {
 	const dir = mkdtempSync(join(tmpdir(), "virama-"));
 	let reads = 0;
