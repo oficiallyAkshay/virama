@@ -3,11 +3,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { basename } from "node:path";
-import { endLeftoverTests, mb, realLeftoverSys } from "./leftovers.mjs";
+import { endLeftoverTests, realLeftoverSys } from "./leftovers.mjs";
 import { mainProc, runName } from "./names.mjs";
 import { neverEndAny } from "./never-end.mjs";
 import { childMap, findRuns, samePid, subtree } from "./proc.mjs";
 import { readRecord, updateRecord } from "./record.mjs";
+import { mb } from "./sweep.mjs";
 import { endIdleToolServers } from "./toolservers.mjs";
 import { exitCodeOf, ownTrashPandaScript, readTrashPandaLive, startsTrashPanda, trashPandaCommand } from "./trash-panda.mjs";
 

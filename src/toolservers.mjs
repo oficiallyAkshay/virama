@@ -4,8 +4,8 @@
 
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
-import { endProcesses, mb } from "./leftovers.mjs";
-import { AGENT, neverEndAny } from "./never-end.mjs";
+import { AGENT } from "./never-end.mjs";
+import { mb, sweep } from "./sweep.mjs";
 import { label, splitExe } from "./names.mjs";
 import { childMap, subtree } from "./proc.mjs";
 
@@ -79,41 +79,63 @@ export function readOpenFiles(pids) {
 	});
 }
 
+/** Does anything in this copy's tree hold a connection outside it and its session? */
+const usedIn = (s, files) => s.tree.some((p) => connected({ proc: p, chain: [...s.tree, ...s.chain] }, files));
+const pidsOf = (servers) => [...new Set(servers.flatMap((s) => [...s.tree, ...s.chain].map((p) => p.pid)))];
+
 /**
- * One pass over copies of the same command line. A copy is idle when it is over 10 minutes old and nothing in
- * its tree ever connected, while another copy did: a program with no connected copy may do all its work
- * through its session, so none of its copies counts. Logs a line only when there is something to say.
+ * Finder: copies of the same command line where nothing in a copy's tree is connected while another copy is: a
+ * program with no connected copy may do all its work through its session, so none of its copies counts. Each
+ * copy's proof is how long it has run; the judge ends it only past the class's idle mark of 10 minutes.
  */
-export async function endIdleToolServers({ cfg, sys, readProcesses, log, openFiles = readOpenFiles, stillHot = () => true, now = Date.now() }, cause) {
+export const toolServerFinder = {
+	action: "end-idle-tool-servers",
+	async find({ readProcesses, openFiles = readOpenFiles, now = Date.now() }) {
+		const procs = readProcesses();
+		const kids = childMap(procs);
+		const groups = new Map();
+		for (const s of toolServers(procs)) {
+			const tree = subtree(s.proc, kids).filter((p) => !p.stat.startsWith("Z"));
+			if (!groups.has(s.proc.command)) groups.set(s.proc.command, []);
+			groups.get(s.proc.command).push({ ...s, tree });
+		}
+		const dups = [...groups.values()].filter((copies) => copies.length > 1 && copies.some((s) => now - s.proc.started >= END_AFTER_MS));
+		if (dups.length === 0) return { candidates: [], quiet: true };
+		const files = await openFiles(pidsOf(dups.flat()));
+		if (!files) return { skipped: "skipped: cannot read open files" };
+		const idle = dups
+			.filter((copies) => copies.some((s) => usedIn(s, files)))
+			.flat()
+			.filter((s) => s.tree.every((p) => files.has(p.pid)) && !usedIn(s, files));
+		return {
+			quiet: true,
+			candidates: idle.map((s) => ({
+				pid: s.proc.pid,
+				startKey: s.proc.startKey,
+				class: "idle-tool-server",
+				mb: mb(s.tree),
+				tree: s.tree,
+				// The session itself is not looked at: it is never signalled.
+				guard: [...s.tree, ...s.chain.slice(0, -1)],
+				proof: { idleMs: now - s.proc.started },
+				idleMarkMs: END_AFTER_MS,
+				summary: { run: label(s.proc.command), processes: s.tree.length, memMb: mb(s.tree) },
+				server: s,
+			})),
+		};
+	},
+	/** Still idle: every process of the copy readable and none connected. */
+	async recheck(candidates, { openFiles = readOpenFiles, now = Date.now() }) {
+		const files = await openFiles(pidsOf(candidates.map((c) => c.server)));
+		if (!files) return null;
+		return candidates.map(({ server: s }) => (s.tree.every((p) => files.has(p.pid)) && !usedIn(s, files) ? { idleMs: now - s.proc.started } : null));
+	},
+};
+
+/** One sweep of idle tool server copies. Logs a line only when there is something to say. */
+export async function endIdleToolServers({ cfg, ...rest }, cause) {
 	if (!cfg.endIdleToolServers) return;
-	const say = (fields) => log({ action: "end-idle-tool-servers", cause, ...fields });
-	const procs = readProcesses();
-	const kids = childMap(procs);
-	const groups = new Map();
-	for (const s of toolServers(procs)) {
-		const tree = subtree(s.proc, kids).filter((p) => !p.stat.startsWith("Z"));
-		if (!groups.has(s.proc.command)) groups.set(s.proc.command, []);
-		groups.get(s.proc.command).push({ ...s, tree });
-	}
-	const old = (s) => now - s.proc.started >= END_AFTER_MS;
-	const dups = [...groups.values()].filter((copies) => copies.length > 1 && copies.some(old));
-	if (dups.length === 0) return;
-	const files = await openFiles([...new Set(dups.flat().flatMap((s) => [...s.tree, ...s.chain].map((p) => p.pid)))]);
-	if (!files) return say({ result: "skipped: cannot read open files" });
-
-	const used = (s) => s.tree.some((p) => connected({ proc: p, chain: [...s.tree, ...s.chain] }, files));
-	// The session itself is not looked at: it is often on the never-touch list, and it is never signalled.
-	const kept = (s) => neverEndAny([...s.tree, ...s.chain.slice(0, -1)], cfg) !== null;
-	const idle = dups
-		.filter((copies) => copies.some(used))
-		.flat()
-		.filter((s) => old(s) && s.tree.every((p) => files.has(p.pid)) && !used(s) && !kept(s));
-	if (idle.length === 0) return;
-	const runs = idle.map((s) => ({ run: label(s.proc.command), processes: s.tree.length, memMb: mb(s.tree) }));
-	if (cfg.dryRun) return say({ result: "dry-run", runs });
-
-	const { gone, left, forced } = await endProcesses(idle.flatMap((s) => s.tree), { cfg, sys, readProcesses, stillHot });
-	say({ result: left.length ? "asked to stop; some still running" : "ended", processes: gone.length, forced, freedMemMb: mb(gone), runs });
+	return sweep({ finder: toolServerFinder, cfg, ...rest }, cause);
 }
 
 /**
