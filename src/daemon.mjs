@@ -9,7 +9,6 @@ import { createHooks } from "./hooks.mjs";
 import { memoryReading, readTop } from "./memreader.mjs";
 import { mainProc, runName } from "./names.mjs";
 import { findRuns, readProcesses } from "./proc.mjs";
-import { createSpotlight, EVERY_MS as SPOTLIGHT_EVERY_MS } from "./spotlight.mjs";
 import { takeInstanceLock, writeLive, writeVerdict } from "./record.mjs";
 import { performance } from "node:perf_hooks";
 import { cpuMeter, diskFreePct, memoryPressure, memoryUse, readSysctl, swapUsedPct } from "./sensor.mjs";
@@ -90,8 +89,6 @@ export function createDaemon(initial, deps = {}) {
 		return text === null ? null : memoryReading(text).fseventsdMb;
 	};
 	const fseventsd = createFseventsd(cfg, { sys, log, readMb: readFseventsdMb, now: deps.now, later: deps.later });
-	const spotlight = createSpotlight(cfg, { sys, log, helper: deps.spotlightHelper, tmp: deps.tmp });
-	let lastSpotlightAt = -Infinity;
 	const readCpu = deps.readCpu ?? cpuMeter();
 	// One sysctl process each check serves pressure, swap and memory: read on first use, dropped when the check ends.
 	const readValues = deps.readSysctl ?? readSysctl;
@@ -277,10 +274,6 @@ export function createDaemon(initial, deps = {}) {
 			if (cfg.autoUpdate && state.verdict !== "hot") deps.autoUpdate?.(cfg);
 			// The opt-in daily counts, sent by a process of their own.
 			if (cfg.metrics && !cfg.dryRun) deps.metrics?.(cfg);
-		}
-		if (mono() - lastSpotlightAt >= SPOTLIGHT_EVERY_MS) {
-			lastSpotlightAt = mono();
-			spotlight.check();
 		}
 		if (action.kind === "step") actors.step(action.step, action.cause);
 		else if (action.kind === "resume") actors.resume({ why: "cool" });
