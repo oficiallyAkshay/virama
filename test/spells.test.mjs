@@ -11,9 +11,9 @@ const T0 = Date.parse("2026-12-01T10:00:00Z");
 const iso = (sec) => new Date(T0 + sec * 1000).toISOString();
 
 // A daemon with a fake clock, fake readings and stand-in actors: every check is 10 s.
-function daemon(pressures, during = []) {
+function daemon(pressures, during = [], settings = { memCoolSec: 30 }) {
 	const dir = mkdtempSync(join(tmpdir(), "virama-"));
-	const cfg = resolveConfig({ bulk: ["^node --test"], statePath: join(dir, "p.json"), verdictPath: join(dir, "v"), intervalSec: 10, actSec: 10 }, { home: dir });
+	const cfg = resolveConfig({ bulk: ["^node --test"], statePath: join(dir, "p.json"), verdictPath: join(dir, "v"), intervalSec: 10, actSec: 10, ...settings }, { home: dir });
 	const lines = [];
 	let t = 0;
 	const actors = { paused: () => [], step() {}, resume() {}, capCheck() {}, idleToolServers() {}, memoryLevers: async () => {} };
@@ -45,6 +45,26 @@ test("a memory-hot spell writes one line with its start, end, length, freed memo
 	const spells = lines.filter((l) => l.action === "memory-spell");
 	assert.equal(spells.length, 1);
 	assert.deepEqual(spells[0], { at: iso(70), action: "memory-spell", start: iso(10), end: iso(50), lengthSec: 40, freedMemMb: 1020, byHand: 1 });
+});
+
+test("a dip to green under 2 minutes inside a hot spell keeps the verdict hot and the spell one", () => {
+	const yellow = (n) => Array(n).fill(2);
+	const green = (n) => Array(n).fill(1);
+	// Default memCoolSec (120 s): hot after 3 checks, a 110 s green dip, hot again, then 120 s of green.
+	const lines = daemon([1, ...yellow(5), ...green(11), ...yellow(3), ...green(13)], [
+		{ sec: 30, line: { action: "end-leftover-tests", result: "ended", processes: 3, freedMemMb: 400 } },
+		{ sec: 190, line: { action: "end-idle-tool-servers", result: "ended", processes: 1, freedMemMb: 50 } },
+	], {});
+	assert.deepEqual(lines.filter((l) => l.action === "verdict").map((l) => l.verdict), ["cool", "hot", "cool"]);
+	const spells = lines.filter((l) => l.action === "memory-spell");
+	assert.equal(spells.length, 1);
+	assert.deepEqual(spells[0], { at: iso(310), action: "memory-spell", start: iso(10), end: iso(200), lengthSec: 190, freedMemMb: 450, byHand: 0 });
+});
+
+test("2 minutes of green turn the memory verdict cool", () => {
+	const lines = daemon([1, 2, 2, 2, ...Array(12).fill(1)], [], {});
+	assert.deepEqual(lines.filter((l) => l.action === "verdict").map((l) => [l.verdict, l.at]), [["cool", iso(0)], ["hot", iso(30)], ["cool", iso(150)]]);
+	assert.equal(lines.filter((l) => l.action === "memory-spell").length, 1);
 });
 
 test("the daily check runs at the first minute and reads the spell lines back", () => {
