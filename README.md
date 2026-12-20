@@ -47,6 +47,8 @@ Everything else is kept: a run you started yourself, one in tmux, one under a se
 
 **Memory-hot spells.** Each time memory pressure turns yellow or red for the hold time and then green again for `memCoolSec` (2 minutes by default; a shorter green dip stays inside the spell), Virama writes one `memory-spell` line: its `start` (the first yellow or red reading), its `end` (the first green reading), `lengthSec`, the memory its levers freed (`freedMemMb`) and `byHand`, the count of `virama lower`, `pause`, `resume` and `resume-all` commands run during it. A spell already hot when Virama starts is marked `openAtStart`. At start and then once a day, a `memory-spell-check` line reads the spell lines of the last 7 days: `ok` is true when every one ended within 5 minutes with no hand command. `logFrom` gives the oldest line the log still holds. A process someone ends outside Virama is not seen.
 
+**Sweep records.** Every sweep is recorded. Each leftover-test pass, idle-tool-server pass, step-1 orphan pass and fseventsd restart writes its own line, also when it ends nothing. The orphan sweep that runs every `actSec` writes a line only when it ends something, and each minute's `reading` line counts the sweeps since the last one in `orphanSweeps`. At start and then once a day, a `sweep-day` line reads the last 24 hours back from the log: `sweeps` and `freedMemMb` for each class (`orphans`, `leftoverTests`, `idleToolServers`, `fseventsd`), `hotMin`, the minutes the verdict was hot, and `logFrom`, the oldest line the log still holds.
+
 **Idle tool server copies.** Once a minute while CPU or memory is hot, Virama ends tool server copies that sit idle. A copy is ended only when all of these hold:
 
 - it is over 10 minutes old;
@@ -54,7 +56,7 @@ Everything else is kept: a run you started yourself, one in tmux, one under a se
 - another copy with the same command line does hold one, so a server that works only through its session is never ended;
 - nothing in the copy, or in the `npx` above it, matches your never-touch list or is an agent session.
 
-Only the copy and the processes under it are stopped, never the session. The session loses that tool until it starts the server again. The check sees connections open at that moment, so a copy that connected earlier and closed the connection counts as idle. The log line `end-idle-tool-servers` gives the memory freed (`freedMemMb`). A dry run ends nothing; set `endIdleToolServers` to `false` to turn it off.
+Only the copy and the processes under it are stopped, never the session. The session loses that tool until it starts the server again. The check sees connections open at that moment, so a copy that connected earlier and closed the connection counts as idle. Each pass writes one `end-idle-tool-servers` line, `none idle` when it ends nothing; it gives the memory freed (`freedMemMb`). A dry run ends nothing; set `endIdleToolServers` to `false` to turn it off.
 
 **Per-kind run cap (opt-in).** Set `kindCaps` to map a bulk pattern to the most runs of that kind left running at once, e.g. `{"(^|/)claude plugin test( |$)": 1}`. A run's kind is the first bulk pattern it matches. Every `actSec`, hot or not, Virama pauses the newest extras of a kind over its cap, and resumes the oldest capped run, one at a time, when the kind has room, never while hot. Never-touch and lower-only runs count toward the cap but are never paused. The cap reads git folders the way the pause step does. A hold of a kind that is no longer in `kindCaps` is freed.
 
