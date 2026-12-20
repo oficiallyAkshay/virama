@@ -261,6 +261,23 @@ test("an orphaned tree that holds an agent session is kept, adopted above the ru
 	assert.equal(ended([[900, 1, "S", T1, "/bin/zsh -c run"], [902, 900, "S", T1, "node --test a.test.mjs"]]), 2);
 });
 
+// Every lever that ends a process asks one judge: an app, the Outcome Factory engine or a session in the tree keeps it.
+test("an orphaned tree that holds an app or the Outcome Factory engine is never ended", () => {
+	const ended = (rows) => {
+		const { a, signals } = setup(rows, { endOrphans: true });
+		a.sys.launchdPids = () => new Set();
+		a.sys.pgidOf = (pids) => new Map(pids.map((p) => [p, 790]));
+		a.now = () => Date.parse(T3);
+		a.orphanSweep();
+		return signals.filter(([, s]) => s === "SIGTERM").length;
+	};
+	const ENGINE = "/usr/local/bin/node /Users/u/Library/Application Support/Outcome Factory/engine/1.0.0/src/job-process.mjs --db x";
+	for (const holder of [ENGINE, "/Applications/Tool.app/Contents/MacOS/Tool --serve"]) {
+		assert.equal(ended([[900, 1, "S", T1, holder], [902, 900, "S", T1, "node --test a.test.mjs"]]), 0, `adopted above: ${holder}`);
+		assert.equal(ended([[900, 1, "S", T1, "node --test a.test.mjs"], [901, 900, "S", T1, holder]]), 0, `below the run: ${holder}`);
+	}
+});
+
 test("the real process-group reader reads this process and leaves out a pid that does not exist", () => {
 	const gone = spawnSync("true").pid; // a real pid that has exited
 	const groups = realSys.pgidOf([process.pid, gone]);
