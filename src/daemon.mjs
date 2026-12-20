@@ -9,7 +9,8 @@ import { createHooks } from "./hooks.mjs";
 import { memoryReading, readTop } from "./memreader.mjs";
 import { mainProc, runName } from "./names.mjs";
 import { findRuns, readProcesses } from "./proc.mjs";
-import { takeInstanceLock, writeLive, writeVerdict } from "./record.mjs";
+import { readLog, takeInstanceLock, writeLive, writeVerdict } from "./record.mjs";
+import { spellCheck, spellLine, spellTracker } from "./spells.mjs";
 import { performance } from "node:perf_hooks";
 import { cpuMeter, diskFreePct, memoryPressure, memoryUse, readSysctl, swapUsedPct } from "./sensor.mjs";
 import { readOpenFiles, toolServerReport } from "./toolservers.mjs";
@@ -119,6 +120,10 @@ export function createDaemon(initial, deps = {}) {
 	let cleanup = null; // the start in flight: one at a time
 	let nextCleanupAt = -Infinity;
 	let lastMemoryAt = -Infinity;
+	// Memory-hot spells: one line each when it ends, and a check of the last days' lines at start, then daily.
+	const spells = spellTracker(cfg);
+	const readLines = deps.readLog ?? (() => (cfg.logPath ? readLog(cfg.logPath) : []));
+	let lastSpellCheckAt = -Infinity;
 
 	/** With runTrashPanda on: Virama's disk reading for the screen, the in-charge signal, and at most one cleanup start. */
 	function trashPanda(pressure) {
@@ -219,6 +224,8 @@ export function createDaemon(initial, deps = {}) {
 		const tp = cfg.runTrashPanda ? trashPanda(p.level) : { disk: null, started: null };
 		// The person's scripts start and are never waited on, so a slow one never delays a check.
 		hooks({ cpu, pressure: p.level });
+		const spell = spells(p.level, now());
+		if (spell) log(spellLine(readLines(), spell));
 		// The one live reading every viewer shows: no second sampler, so screens agree with Virama.
 		// Written in a dry run too, so `virama watch` shows the dry run instead of "not running".
 		if (cfg.livePath) {
@@ -272,6 +279,10 @@ export function createDaemon(initial, deps = {}) {
 			if (state.verdict === "hot") actors.idleToolServers?.(state.cause, { stillHot: () => state.verdict === "hot", openFiles, now: now() });
 			// The opt-in automatic update: never while hot; the updater keeps its own once-a-day pace.
 			if (cfg.autoUpdate && state.verdict !== "hot") deps.autoUpdate?.(cfg);
+			if (mono() - lastSpellCheckAt >= 86_400_000) {
+				lastSpellCheckAt = mono();
+				log(spellCheck(readLines(), now()));
+			}
 			// The opt-in daily counts, sent by a process of their own.
 			if (cfg.metrics && !cfg.dryRun) deps.metrics?.(cfg);
 		}
