@@ -3,9 +3,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { basename } from "node:path";
-import { AGENT, endLeftoverTests, mb, realLeftoverSys } from "./leftovers.mjs";
-import { label, mainProc, runName } from "./names.mjs";
-import { childMap, findRuns, matches, samePid, subtree } from "./proc.mjs";
+import { endLeftoverTests, mb, realLeftoverSys } from "./leftovers.mjs";
+import { mainProc, runName } from "./names.mjs";
+import { neverEndAny } from "./never-end.mjs";
+import { childMap, findRuns, samePid, subtree } from "./proc.mjs";
 import { readRecord, updateRecord } from "./record.mjs";
 import { endIdleToolServers } from "./toolservers.mjs";
 import { exitCodeOf, ownTrashPandaScript, readTrashPandaLive, startsTrashPanda, trashPandaCommand } from "./trash-panda.mjs";
@@ -222,10 +223,10 @@ export class Actors {
 		const old = (p) => p.started > 0 && p.started <= cutoff;
 		const byPid = new Map(procs.map((p) => [p.pid, p]));
 		// No working folders: whether a run may be paused does not matter to ending it.
-		const runs = findRuns(procs, this.cfg).filter((r) => !r.neverTouch);
-		// A tree that holds an agent session is live work, whoever started it: it is never ended.
-		const session = (q) => AGENT.test(label(q.command));
-		const direct = runs.filter((r) => r.procs[0].ppid === 1 && old(r) && !r.procs.some(session));
+		// A tree that holds what the shared judge keeps (a session, an app, the engine, a never-touch match) is never ended.
+		const kept = (tree) => neverEndAny(tree, this.cfg) !== null;
+		const runs = findRuns(procs, this.cfg).filter((r) => !kept(r.procs));
+		const direct = runs.filter((r) => r.procs[0].ppid === 1 && old(r));
 		// A run whose own parent lives can still be orphaned higher up: the process launchd adopted above it (a push
 		// check's test pool after the push check exited). That one counts when it is no launchd job and the leader of
 		// its process group is gone: it lost its owner rather than detached itself (tmux, a daemon lead their own group).
@@ -238,7 +239,7 @@ export class Actors {
 			while (cur && cur.ppid !== 1 && cur.pid > 1 && !seen.has(cur.pid)) (seen.add(cur.pid), (cur = byPid.get(cur.ppid)));
 			if (cur?.ppid !== 1 || !old(cur) || above.has(cur.pid)) continue;
 			const tree = subtree(cur, kids).filter((q) => q.pid !== process.pid);
-			if (!tree.some((q) => session(q) || matches(this.cfg.neverTouchRe, q.command))) above.set(cur.pid, { top: cur, tree });
+			if (!kept(tree)) above.set(cur.pid, { top: cur, tree });
 		}
 		// launchctl only when some run has lost its parent: most checks find none.
 		if (direct.length === 0 && above.size === 0) return [];

@@ -122,6 +122,11 @@ test("a never-touch match below the run keeps the run", async () => {
 	await keptFor("never touched", [row(200, 1, SHELL, DEAD), row(201, 200, "node --test", DEAD), row(202, 201, "ollama run small", DEAD)], { cfg: { neverTouch: ["(^|/)ollama "] } });
 });
 
+test("an app or the Outcome Factory engine in the run keeps it, through the shared judge", async () => {
+	await keptFor("an app", [row(200, 1, SHELL, DEAD), row(201, 200, "node --test", DEAD), row(202, 201, "/Applications/Tool.app/Contents/MacOS/Tool", DEAD)]);
+	await keptFor("the Outcome Factory engine", [row(200, 1, SHELL, DEAD), row(201, 200, "node --test", DEAD), row(202, 201, "node /x/Outcome Factory/engine/1.0.0/src/job-process.mjs", DEAD)]);
+});
+
 test("this lever never signals fseventsd", async () => {
 	const s = setup([...world(), row(14, 1, FSE, DEAD), row(204, 201, FSE, DEAD)]);
 	const l = await s.run();

@@ -7,11 +7,11 @@
 import { execFileSync } from "node:child_process";
 import { basename } from "node:path";
 import { label, splitExe } from "./names.mjs";
+import { neverEndAny } from "./never-end.mjs";
 import { childMap, matches, subtree } from "./proc.mjs";
 import { updateRecord } from "./record.mjs";
 
 const SHELL = /^-?(sh|bash|zsh|dash)$/;
-export const AGENT = /(^| )(claude|codex)$/;
 const keyOf = (p) => `${p.pid}@${p.startKey}`;
 
 /**
@@ -77,14 +77,15 @@ export function keepReason({ root, above, tree }, { procs, cfg, jobs, owners }) 
 	const mine = new Set(all.map((p) => p.pid));
 	// An owner started before what it owns: a process with its number that started later is another one.
 	const alive = (owner, p) => owner?.pid > 1 && procs.some((q) => q.pid === owner.pid && q.started <= p.started);
-	if (all.some((p) => AGENT.test(label(p.command)))) return "its session is live";
+	const held = neverEndAny(all, cfg);
+	if (held === "an agent session") return "its session is live";
 	if (all.some((p) => alive(owners.get(p.pid), p))) return "its session is live";
 	// The same session may go on in a new process after a resume: its id in any other process keeps the run,
 	// in the environment or the command line. A process whose own session process has ended is no such proof.
 	const ids = new Set(all.map((p) => owners.get(p.pid)?.session).filter(Boolean));
 	const showsId = (q, id) => q.command.includes(id) || (owners.get(q.pid)?.session === id && (!owners.get(q.pid).pid || alive(owners.get(q.pid), q)));
 	if ([...ids].some((id) => procs.some((q) => !mine.has(q.pid) && showsId(q, id)))) return "its session is live";
-	if (all.some((p) => matches(cfg.neverTouchRe, p.command))) return "never touched";
+	if (held) return held;
 	// From here, proof that the session owned it: up to launchd, every process shows both marks of one
 	// session, and each is a shell or part of a bulk run. A service or tmux a session once started is neither.
 	const chain = [root, ...above];
