@@ -104,8 +104,9 @@ export const mb = (list) => Math.round(list.reduce((n, p) => n + (p.rssKb || 0),
 /**
  * Ask these processes to stop, force the ones still here while `stillHot`, and drop them from the pause record.
  * Each signal goes only to a process that is still the one that was checked: same number, same start.
+ * `recheck` reads the proof again just before each signal and returns the processes it still holds for.
  */
-export async function endProcesses(list, { cfg, sys, readProcesses, stillHot }) {
+export async function endProcesses(list, { cfg, sys, readProcesses, stillHot, recheck = (some) => some }) {
 	const here = (some) => {
 		const live = new Set(readProcesses().filter((p) => !p.stat.startsWith("Z")).map(keyOf));
 		return some.filter((p) => live.has(keyOf(p)));
@@ -116,14 +117,21 @@ export async function endProcesses(list, { cfg, sys, readProcesses, stillHot }) 
 			sys.signal(p.pid, "SIGCONT"); // a paused process acts on a stop only once it runs again
 		}
 	};
-	const targets = here(list);
+	let keptOnRecheck = 0;
+	const sure = (some) => {
+		const ok = recheck(some);
+		keptOnRecheck += some.length - ok.length;
+		return ok;
+	};
+	const targets = sure(here(list));
 	send(targets, "SIGTERM");
 	await sys.wait(cfg.orphanKillSec * 1000);
 	let left = here(targets);
 	let forced = 0;
-	if (left.length && stillHot()) {
-		forced = left.length;
-		send(left, "SIGKILL");
+	const force = left.length && stillHot() ? sure(left) : [];
+	if (force.length) {
+		forced = force.length;
+		send(force, "SIGKILL");
 		await sys.wait(1000);
 		left = here(left);
 	}
@@ -134,7 +142,7 @@ export async function endProcesses(list, { cfg, sys, readProcesses, stillHot }) 
 		const keep = rec.runs.filter((e) => !goneKeys.has(`${e.rootPid}@${e.startKey}`));
 		return keep.length === rec.runs.length ? null : { runs: keep };
 	});
-	return { gone, left, forced };
+	return { gone, left, forced, keptOnRecheck };
 }
 
 /** One pass. Logs one line; returns when every ended run is gone or was given up on. */
@@ -159,6 +167,18 @@ export async function endLeftoverTests({ cfg, sys, readProcesses, log, stillHot 
 	const summary = found.map((r) => ({ run: label(r.root.command), processes: r.tree.length, memMb: mb(r.tree) }));
 	if (cfg.dryRun) return say({ result: "dry-run", runs: summary, kept });
 
-	const { gone, left, forced } = await endProcesses(found.flatMap((r) => r.tree), { cfg, sys, readProcesses, stillHot });
-	say({ result: left.length ? "asked to stop; some still running" : "ended", processes: gone.length, forced, freedMemMb: mb(gone), runs: summary, kept });
+	// The session may come back between the check and a signal, and the force-end waits orphanKillSec:
+	// read the proof again, from a fresh process table and fresh marks, before each one. Unreadable: no proof.
+	const recheck = (some) => {
+		const now = readProcesses();
+		const jobsNow = sys.launchdPids();
+		const ownersNow = sys.owners(now);
+		if (!jobsNow || !ownersNow) return [];
+		const marks = new Map([...owners, ...ownersNow]);
+		const still = new Set(found.filter((r) => !keepReason(r, { procs: now, cfg, jobs: jobsNow, owners: marks })).flatMap((r) => r.tree.map(keyOf)));
+		return some.filter((p) => still.has(keyOf(p)));
+	};
+	const { gone, left, forced, keptOnRecheck } = await endProcesses(found.flatMap((r) => r.tree), { cfg, sys, readProcesses, stillHot, recheck });
+	const result = left.length ? "asked to stop; some still running" : gone.length ? "ended" : "none ended: its session came back";
+	say({ result, processes: gone.length, forced, freedMemMb: mb(gone), runs: summary, kept, ...(keptOnRecheck && { keptOnRecheck }) });
 }

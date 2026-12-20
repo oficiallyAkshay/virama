@@ -202,6 +202,37 @@ test("a run that ignores the stop is force-ended after the wait, only while the 
 	assert.equal(c.freedMemMb, 200, "only what is really gone counts");
 });
 
+test("the proof is read again just before each end: a session back before the stop, or during the wait, keeps its run", async () => {
+	const resumed = row(120, 1, "/opt/claude --resume dead-session", null, T3);
+	// The session comes back after the run was judged ended, before the polite stop.
+	let reads = 0;
+	const early = setup(world(), {
+		sys: {
+			owners: () => {
+				if (reads++ === 0) early.state.rows.push(resumed);
+				return new Map(early.state.rows.filter((r) => r[5]).map((r) => [r[0], r[5]]));
+			},
+		},
+	});
+	const e = await early.run();
+	assert.deepEqual(early.signals, [], "no stop once the session is live again");
+	assert.equal(e.processes, 0);
+	assert.equal(e.keptOnRecheck, 3);
+	// The session comes back during the wait before the force-end.
+	const late = setup(world(), { ignoreTerm: [201], sys: { wait: async () => late.state.rows.push(resumed) } });
+	const l = await late.run();
+	assert.ok(!late.signals.some(([, sig]) => sig === "SIGKILL"), "no force-end once the session is live again");
+	assert.equal(l.forced, 0);
+	assert.equal(l.keptOnRecheck, 1);
+	assert.equal(l.result, "asked to stop; some still running");
+	// Marks that cannot be read again end nothing more.
+	let n = 0;
+	const blind = setup(world(), { ignoreTerm: [201], sys: { owners: () => (n++ < 2 ? new Map(blind.state.rows.filter((r) => r[5]).map((r) => [r[0], r[5]])) : null) } });
+	await blind.run();
+	assert.ok(blind.signals.some(([, sig]) => sig === "SIGTERM"));
+	assert.ok(!blind.signals.some(([, sig]) => sig === "SIGKILL"), "an unreadable recheck forces nothing");
+});
+
 test("a pid reused between the check and the stop is never signalled", async () => {
 	const s = setup(world(), {
 		sys: {
