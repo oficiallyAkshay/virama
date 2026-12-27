@@ -102,7 +102,7 @@ export function updateRecord(path, change) {
 }
 
 /** The start time `ps` prints for a process, or null when it cannot be read. */
-export function processStart(pid) {
+function processStart(pid) {
 	try {
 		const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 		return out.trim().replace(/\s+/g, " ") || null;

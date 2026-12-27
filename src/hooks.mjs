@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 
 /** Setting name -> the event a script sees in VIRAMA_EVENT. */
-export const EVENTS = Object.freeze({ onHot: "hot", onCPUHot: "cpu-hot", onRAMHot: "ram-hot", onCold: "cold", onCPUCold: "cpu-cold", onRAMCold: "ram-cold" });
+const EVENTS = Object.freeze({ onHot: "hot", onCPUHot: "cpu-hot", onRAMHot: "ram-hot", onCold: "cold", onCPUCold: "cpu-cold", onRAMCold: "ram-cold" });
 
 /** Returns observe(reading), called once per check; it returns the events that fired. */
 export function createHooks(cfg, { sys, log, env = process.env, getuid = () => process.getuid() }) {

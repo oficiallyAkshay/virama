@@ -1,0 +1,6 @@
+# Links between the repository's own files are checked offline and block.
+# Links to other sites run in a second step that only warns.
+offline = true
+no_progress = true
+exclude_path = ["node_modules", "package-lock.json", "site/404.html"]
+# site/404.html is served under /virama/ by Pages, so its root-relative links cannot resolve from the file tree.

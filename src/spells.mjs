@@ -5,7 +5,7 @@
 /** A spell should end within this many seconds, with no hand step. */
 export const SPELL_LIMIT_SEC = 300;
 /** The daily check looks back this many days. */
-export const SPELL_CHECK_DAYS = 7;
+const SPELL_CHECK_DAYS = 7;
 
 /** What a person runs by hand: `virama lower`, `pause`, `resume` and `resume-all`. */
 const byHand = (l) => l.cause === "by hand" || l.why === "by hand" || l.why === "resume-all command";

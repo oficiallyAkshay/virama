@@ -47,7 +47,7 @@ const label = (t) => h(Text, { color: "gray" }, t.padEnd(8));
 /** fseventsd's memory, its restart limit, and the last restart. */
 export const fseventsdText = (f) => ` · fseventsd ${f.mb} MB${f.limitMb ? ` / ${f.limitMb} MB` : ""}${f.lastRestartAt ? ` · restarted ${clockOf(f.lastRestartAt)}` : ""}`;
 
-export function StatusBar({ live, down, hotSince, columns, tp }) {
+function StatusBar({ live, down, hotSince, columns, tp }) {
 	// The bars move once a second with Virama's reading: no glide frames in between, which kept the screen near 13 percent of a core.
 	const shown = { cpu: live?.cpu ?? 0, mem: live?.mem?.usedPct ?? 0 };
 	const hi = live?.highMark ?? 90;
