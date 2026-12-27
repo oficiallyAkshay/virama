@@ -27,7 +27,7 @@ import { writeAtomic } from "./record.mjs";
 export { isAlive };
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
-export const LIVE_WAIT_MS = 30_000;
+const LIVE_WAIT_MS = 30_000;
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 // The always-on job, the live screen and the update itself: no notice after these.
@@ -40,9 +40,9 @@ const readPackage = (root) => JSON.parse(readFileSync(join(root, "package.json")
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** True for a folder npm manages, such as a global npm install. */
-export const inNpmFolder = (dir) => dir.split("/").includes("node_modules");
+const inNpmFolder = (dir) => dir.split("/").includes("node_modules");
 /** The two commands that update a global npm install and restart the launchd job. */
-export const npmSteps = (label = "dev.virama") => `npm install --global virama@latest, then launchctl kickstart -k gui/$(id -u)/${label}`;
+const npmSteps = (label = "dev.virama") => `npm install --global virama@latest, then launchctl kickstart -k gui/$(id -u)/${label}`;
 
 /** True when version `a` is newer than `b` (major, minor, patch). */
 export function isNewer(a, b) {
@@ -69,7 +69,7 @@ export function npmCommand(nodePath) {
 // ── locks ───────────────────────────────────────────────────────────────────
 
 /** The live owner `{ pid }` of the lock folder `<lock>/owner.json`, or null when nobody alive holds it. */
-export function lockHolder(lock, { alive = isAlive } = {}) {
+function lockHolder(lock, { alive = isAlive } = {}) {
 	try {
 		const owner = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8"));
 		return Number.isInteger(owner.pid) && owner.pid > 0 && alive(owner.pid) ? owner : null;
@@ -123,7 +123,7 @@ export function writeUpdateJson(path, patch) {
 // ── the notice ──────────────────────────────────────────────────────────────
 
 /** A notice only in a terminal, after a command a person runs, and not when switched off. */
-export function noticeAllowed({ argv, env, isTTY }) {
+function noticeAllowed({ argv, env, isTTY }) {
 	return Boolean(isTTY) && !QUIET.has(argv[0]) && !argv.includes("--json") && !("NO_UPDATE_NOTIFIER" in env) && !("CI" in env);
 }
 
@@ -159,7 +159,7 @@ export async function showNotice({ argv = [], root = packageRoot, updatePath, en
 // ── the update ──────────────────────────────────────────────────────────────
 
 /** The launchd steps, by `gui/<uid>` domain. */
-export function launchd({ exec, uid, label, path }) {
+function launchd({ exec, uid, label, path }) {
 	const run = async (args) => {
 		const r = await exec("launchctl", args);
 		if (r.code !== 0) throw new Error(`launchctl ${args[0]}: ${firstLine(r.stderr) || `exit ${r.code}`}`);
@@ -178,7 +178,7 @@ export function launchd({ exec, uid, label, path }) {
  * Wait until live.json was written after `since` by `version`, for up to `ms`. The old daemon writes live.json
  * until it stops, so only the version tells the new one apart.
  */
-export async function liveFresh({ livePath, since, version, ms = LIVE_WAIT_MS, now = Date.now, sleep = sleepMs }) {
+async function liveFresh({ livePath, since, version, ms = LIVE_WAIT_MS, now = Date.now, sleep = sleepMs }) {
 	const until = now() + ms;
 	for (;;) {
 		try {

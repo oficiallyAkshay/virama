@@ -72,7 +72,7 @@ function testRuns(procs) {
 }
 
 /** Why a run must be left alone, or null when its session has ended for certain. */
-export function keepReason({ root, above, tree }, { procs, cfg, jobs, owners }) {
+function keepReason({ root, above, tree }, { procs, cfg, jobs, owners }) {
 	const all = [...above, ...tree];
 	const mine = new Set(all.map((p) => p.pid));
 	// An owner started before what it owns: a process with its number that started later is another one.

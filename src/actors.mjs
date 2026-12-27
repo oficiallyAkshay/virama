@@ -11,7 +11,7 @@ import { readRecord, updateRecord } from "./record.mjs";
 import { endIdleToolServers } from "./toolservers.mjs";
 import { exitCodeOf, ownTrashPandaScript, readTrashPandaLive, startsTrashPanda, trashPandaCommand } from "./trash-panda.mjs";
 
-export { label, splitExe } from "./names.mjs";
+export { label } from "./names.mjs";
 
 const LEFT_RUNNING = "left running: it started a process the rules protect";
 

@@ -3,8 +3,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { writeAtomic } from "./record.mjs";
 
-export const MARK_MIN = 40;
-export const MARK_MAX = 95;
+const MARK_MIN = 40;
+const MARK_MAX = 95;
 
 export const DEFAULTS = Object.freeze({
 	highMark: 90, // CPU percent that counts as hot
@@ -52,10 +52,10 @@ export const DEFAULTS = Object.freeze({
 	dryRun: false,
 });
 
-export const SCRIPT_KEYS = Object.freeze(["onHot", "onCPUHot", "onRAMHot", "onCold", "onCPUCold", "onRAMCold"]);
+const SCRIPT_KEYS = Object.freeze(["onHot", "onCPUHot", "onRAMHot", "onCold", "onCPUCold", "onRAMCold"]);
 
 // Always protected, whatever the config says.
-export const BUILT_IN_NEVER_TOUCH = Object.freeze([
+const BUILT_IN_NEVER_TOUCH = Object.freeze([
 	"^/System/",
 	"^/usr/libexec/",
 	"^/sbin/",

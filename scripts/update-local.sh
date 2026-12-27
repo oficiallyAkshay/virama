@@ -29,9 +29,9 @@ live_from() {
 	node -e 'const [p, since, v] = process.argv.slice(1); const l = JSON.parse(require("fs").readFileSync(p, "utf8")); process.exit(l.version === v && Date.parse(l.at) >= Number(since) ? 0 : 1)' "$live" "$1" "$2" 2>/dev/null
 }
 fresh_since() {
-	local since="$1" version i
+	local since="$1" version
 	version="$(node -p 'require(process.argv[1]).version' "$app/package.json")"
-	for i in $(seq 30); do
+	for _ in $(seq 30); do
 		live_from "$since" "$version" && return 0
 		sleep 1
 	done

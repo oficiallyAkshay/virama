@@ -8,7 +8,7 @@ import { matches } from "./proc.mjs";
 export const AGENT = /(^| )(claude|codex)$/;
 
 // Always kept from ending. Patterns on the full command line, so a path with a space still matches.
-export const NEVER_END = Object.freeze({
+const NEVER_END = Object.freeze({
 	"an agent session": [/\.app\/Contents\/MacOS\/(claude|codex)( |$)/], // a desktop app's session, beside AGENT
 	"an app": [/^\/Applications\//, /^\/Users\/[^/]+\/Applications\//], // installed apps, their helpers and servers
 	"the Outcome Factory engine": [/\/Outcome Factory\/engine\//, /(^|\/)outcome-factory( |$)/],

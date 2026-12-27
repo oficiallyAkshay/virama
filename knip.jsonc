@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // bin/virama.mjs comes from package.json "bin". Tests are entries so a test-only import still counts as used.
+  "entry": ["test/**/*.test.mjs"],
+  "project": ["bin/**/*.mjs", "src/**/*.mjs", "test/**/*.mjs"],
+  "ignoreDependencies": [
+    // Loaded by name with createRequire().resolve(), a call knip does not read.
+    "@oficiallyakshay/trash-panda",
+    // Run by the repo-checks workflow, never imported.
+    "jscpd"
+  ],
+  // macOS system programs the daemon starts; they are not npm packages.
+  "ignoreBinaries": ["renice", "taskpolicy", "top"]
+}
