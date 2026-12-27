@@ -1,10 +1,8 @@
-@font-face { font-family: "Geist"; src: url(fonts/Geist-Variable.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "GeistMono"; src: url(fonts/GeistMono-Variable.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 
 :root {
   --paper: #fbfbfa; --ink: #0d0d0d; --mute: #626262; --line: #e4e4e1; --grid: #efefec;
   --red: #e5372e; --amber: #b07000; --green: #1d8a45; --you: #1f5eff;
-  --sans: "Geist", system-ui, sans-serif; --mono: "GeistMono", ui-monospace, monospace;
+  --sans: system-ui, sans-serif; --mono: ui-monospace, monospace;
   --ease: cubic-bezier(.2,.8,.2,1);
 }
 * { box-sizing: border-box; }
