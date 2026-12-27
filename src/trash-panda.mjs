@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { readJson, writeLive } from "./record.mjs";
 
 export const RETRY_MS = 60_000; // after any start, refused or not, the next waits this long
-export const MEMORY_EVERY_MS = 5 * 60_000; // hot memory starts a cleanup at once, then at most this often
+const MEMORY_EVERY_MS = 5 * 60_000; // hot memory starts a cleanup at once, then at most this often
 const RUNNING_FRESH_MS = 10 * 60_000; // a "running" live file older than this is a run that died, not one in progress
 
 export const readTrashPandaLive = (dir) => readJson(`${dir}/live.json`);

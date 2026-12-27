@@ -115,15 +115,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
       - name: Install the tarball in a scratch directory
-        run: |
+        run: | # zizmor: ignore[adhoc-packages] the scratch install proves the packed tarball installs; nothing from it is kept
           scratch=$(mktemp -d)
           cd "$scratch"
           npm init -y > /dev/null
           npm install --ignore-scripts --no-audit --no-fund --prefer-offline "$RUNNER_TEMP"/pack/*.tgz
-      - name: Check the package metadata (exact tool version)
-        run: npm exec --yes --package=publint@0.3.25 -- publint
-      - name: Check the types resolve (exact tool version)
-        run: npm exec --yes --package=@arethetypeswrong/cli@0.18.5 -- attw --pack
+      # publint runs in the repo-checks workflow.
+      - name: Check the types resolve (version in package.json)
+        run: npx --no-install attw --pack
       - name: Packed size within limit
         run: |
           size=$(npm pack --dry-run --json --ignore-scripts | node -p 'Math.ceil(JSON.parse(require("fs").readFileSync(0,"utf8"))[0].size/1024)')
