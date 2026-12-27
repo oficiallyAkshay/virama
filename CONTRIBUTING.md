@@ -16,7 +16,7 @@ Open an issue with the bug report or feature request template. Say what you did,
 
 ## Changesets
 
-Every change that users can see needs one file in `.changeset/`, named in kebab case, for example `.changeset/adds-retry-option.md`:
+Every change that users can see needs one file in `changes/`, named in kebab case, for example `changes/adds-retry-option.md`:
 
 ```
 ---

@@ -12,11 +12,11 @@ const root = new URL("../", import.meta.url).pathname;
 const read = (p) => readFileSync(join(root, p), "utf8");
 
 test("every changeset has the package and bump front matter and a one-line summary", () => {
-	const cfg = JSON.parse(read(".changeset/config.json"));
-	const files = readdirSync(join(root, ".changeset")).filter((f) => f.endsWith(".md") && f !== "README.md");
+	const cfg = JSON.parse(read("changes/config.json"));
+	const files = readdirSync(join(root, "changes")).filter((f) => f.endsWith(".md") && f !== "README.md");
 	for (const f of files) {
 		assert.match(f, /^[a-z0-9]+(-[a-z0-9]+)*\.md$/, `${f}: kebab-case name`);
-		const m = read(`.changeset/${f}`).match(/^---\npackage: (\S+)\nbump: (\S+)\n---\n([^\n]+)\n?$/);
+		const m = read(`changes/${f}`).match(/^---\npackage: (\S+)\nbump: (\S+)\n---\n([^\n]+)\n?$/);
 		assert.ok(m, `${f}: front matter must be "package:" and "bump:", then one summary line`);
 		assert.equal(m[1], cfg.package, `${f}: package`);
 		assert.ok(cfg.bumps.includes(m[2]), `${f}: bump ${m[2]}`);

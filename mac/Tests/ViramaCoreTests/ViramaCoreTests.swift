@@ -272,23 +272,23 @@ func paused(_ id: String, cap: Bool = false) -> PausedRun {
 }
 
 @Suite struct SpotlightTests {
-    let home = "/Users/me"
+    let home = "/Users/user"
     func facts(real: [String: String] = [:], files: Set<String> = [], owners: [String: UInt32] = [:]) -> Spotlight.FileFacts {
         return Spotlight.FileFacts(realPath: { real[$0] ?? $0 }, isFolder: { !files.contains($0) }, owner: { owners[$0] ?? 501 })
     }
 
     @Test func theHelperAddsOnlyTheCallersOwnRealFoldersUnderHome() {
-        let fs = facts(real: ["/Users/me/link": "/Users/me/code"], files: ["/Users/me/file"], owners: ["/Users/me/root": 0])
-        #expect(Spotlight.refusal("/Users/me/code", home: home, uid: 501, fs: fs) == nil)
-        #expect(Spotlight.refusal("/Users/me", home: home, uid: 501, fs: fs) == "not under the home folder")
-        #expect(Spotlight.refusal("/Users/me/", home: home, uid: 501, fs: fs) == "not a full path")
-        #expect(Spotlight.refusal("/Users/meet/code", home: home, uid: 501, fs: fs) == "not under the home folder")
+        let fs = facts(real: ["/Users/user/link": "/Users/user/code"], files: ["/Users/user/file"], owners: ["/Users/user/root": 0])
+        #expect(Spotlight.refusal("/Users/user/code", home: home, uid: 501, fs: fs) == nil)
+        #expect(Spotlight.refusal("/Users/user", home: home, uid: 501, fs: fs) == "not under the home folder")
+        #expect(Spotlight.refusal("/Users/user/", home: home, uid: 501, fs: fs) == "not a full path")
+        #expect(Spotlight.refusal("/Users/users/code", home: home, uid: 501, fs: fs) == "not under the home folder")
         #expect(Spotlight.refusal("/usr", home: home, uid: 501, fs: fs) == "not under the home folder")
         #expect(Spotlight.refusal("code", home: home, uid: 501, fs: fs) == "not a full path")
-        #expect(Spotlight.refusal("/Users/me/code\n/usr", home: home, uid: 501, fs: fs) == "not a full path")
-        #expect(Spotlight.refusal("/Users/me/link", home: home, uid: 501, fs: fs) == "not a real path")
-        #expect(Spotlight.refusal("/Users/me/file", home: home, uid: 501, fs: fs) == "not a folder")
-        #expect(Spotlight.refusal("/Users/me/root", home: home, uid: 501, fs: fs) == "not yours")
+        #expect(Spotlight.refusal("/Users/user/code\n/usr", home: home, uid: 501, fs: fs) == "not a full path")
+        #expect(Spotlight.refusal("/Users/user/link", home: home, uid: 501, fs: fs) == "not a real path")
+        #expect(Spotlight.refusal("/Users/user/file", home: home, uid: 501, fs: fs) == "not a folder")
+        #expect(Spotlight.refusal("/Users/user/root", home: home, uid: 501, fs: fs) == "not yours")
     }
 
     @Test func theRulesHoldOnRealFolders() throws {
@@ -311,40 +311,40 @@ func paused(_ id: String, cap: Bool = false) -> PausedRun {
     }
 
     @Test func addingKeepsTheFormatAndEveryOtherExclusion() throws {
-        let start = try PropertyListSerialization.data(fromPropertyList: ["Exclusions": ["/by/hand", "/Users/me/kept/"], "Other": 1],
+        let start = try PropertyListSerialization.data(fromPropertyList: ["Exclusions": ["/by/hand", "/Users/user/kept/"], "Other": 1],
                                                        format: .binary, options: 0)
-        let (data, added) = try Spotlight.adding(["/Users/me/kept", "/Users/me/a", "/Users/me/a", "/Users/me/b"], to: start)
-        #expect(added == ["/Users/me/a", "/Users/me/b"])
-        #expect(try Spotlight.exclusions(data) == ["/by/hand", "/Users/me/kept", "/Users/me/a", "/Users/me/b"])
+        let (data, added) = try Spotlight.adding(["/Users/user/kept", "/Users/user/a", "/Users/user/a", "/Users/user/b"], to: start)
+        #expect(added == ["/Users/user/a", "/Users/user/b"])
+        #expect(try Spotlight.exclusions(data) == ["/by/hand", "/Users/user/kept", "/Users/user/a", "/Users/user/b"])
         #expect(data.starts(with: Data("bplist00".utf8)), "the file stays binary")
         let other = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         #expect(other?["Other"] as? Int == 1)
 
         let empty = try PropertyListSerialization.data(fromPropertyList: ["Other": 1], format: .binary, options: 0)
-        #expect(try Spotlight.adding(["/Users/me/a"], to: empty).added == ["/Users/me/a"], "a Mac with no list yet gets one")
+        #expect(try Spotlight.adding(["/Users/user/a"], to: empty).added == ["/Users/user/a"], "a Mac with no list yet gets one")
         #expect(throws: (any Error).self) { try Spotlight.adding(["/x"], to: Data("broken".utf8)) }
     }
 
     @Test func theUndoRemovesOnlyWhatWasAdded() throws {
-        let start = try PropertyListSerialization.data(fromPropertyList: ["Exclusions": ["/by/hand", "/Users/me/a/", "/Users/me/b"]], format: .binary, options: 0)
-        let (data, removed) = try Spotlight.removing(["/Users/me/a", "/Users/me/gone"], from: start)
-        #expect(removed == ["/Users/me/a"])
-        #expect(try Spotlight.exclusions(data) == ["/by/hand", "/Users/me/b"])
+        let start = try PropertyListSerialization.data(fromPropertyList: ["Exclusions": ["/by/hand", "/Users/user/a/", "/Users/user/b"]], format: .binary, options: 0)
+        let (data, removed) = try Spotlight.removing(["/Users/user/a", "/Users/user/gone"], from: start)
+        #expect(removed == ["/Users/user/a"])
+        #expect(try Spotlight.exclusions(data) == ["/by/hand", "/Users/user/b"])
     }
 
     @Test func theStatusCountsAndWarns() {
-        var s = SpotlightStatus(mode: .helper, wanted: ["/Users/me/a", "/Users/me/b", "/Users/me/c"], excluded: ["/Users/me/a", "/Users/me/b"])
+        var s = SpotlightStatus(mode: .helper, wanted: ["/Users/user/a", "/Users/user/b", "/Users/user/c"], excluded: ["/Users/user/a", "/Users/user/b"])
         #expect(s.summary == "2 folders excluded from Spotlight")
-        #expect(s.missing == ["/Users/me/c"])
+        #expect(s.missing == ["/Users/user/c"])
         #expect(s.warning == nil, "the helper keeps the list updated")
         s.mode = .manual
         #expect(s.warning == "Spotlight still indexes c")
         s.excluded = []
         #expect(s.warning == "Spotlight still indexes a and 2 more")
-        s.excluded = ["/Users/me/a", "/Users/me/b", "/Users/me/c"]
+        s.excluded = ["/Users/user/a", "/Users/user/b", "/Users/user/c"]
         #expect(s.warning == nil)
         #expect(SpotlightStatus(mode: .helper, wanted: ["/x"], excluded: ["/x"]).summary == "1 folder excluded from Spotlight")
-        #expect(SpotlightStatus.short("/Users/me/code/app", home: "/Users/me") == "~/code/app")
+        #expect(SpotlightStatus.short("/Users/user/code/app", home: "/Users/user") == "~/code/app")
     }
 }
 
